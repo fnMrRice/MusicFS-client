@@ -98,7 +98,7 @@ fn sidebar_lists_and_opens_account_playlists_without_importing() {
         }
         "/api/v1/online-instances/netease/playlists/saved" => {
             record.send("detail").unwrap();
-            json!({"playlist":{"externalId":"saved","title":"Saved collection"},"complete":true,"observedAt":"2026-11-26",
+            json!({"playlist":{"externalId":"saved","title":"Saved collection","creator":"Test creator","trackCount":4},"complete":true,"observedAt":"2026-11-26",
             "entries":[
                     {"position":0,"externalTrackId":"other-track","track":{"externalId":"other-track","title":"Other song","artists":["Other artist"]}},
                 {"position":1,"externalTrackId":"missing","unavailable":true},
@@ -164,6 +164,13 @@ fn sidebar_lists_and_opens_account_playlists_without_importing() {
             node.bounds().unwrap()
         };
         let title = bounds(Role::Label, "Saved collection");
+        let creator = bounds(Role::Label, "Test creator");
+        let count = bounds(Role::Label, &crate::i18n::tr("{0} 首").replace("{0}", "4"));
+        let date = bounds(Role::Label, "2026-11-26");
+        if width == 1280. {
+            assert!(creator.x1 <= count.x0 && count.x1 <= date.x0);
+            assert!(creator.y0 < date.y1 && date.y0 < creator.y1);
+        }
         let import = bounds(Role::Button, crate::i18n::tr("导入歌单"));
         let link = bounds(Role::Button, crate::i18n::tr("本地歌单关联"));
         for button in [import, link] {

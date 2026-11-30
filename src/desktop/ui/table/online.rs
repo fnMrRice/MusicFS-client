@@ -1,9 +1,13 @@
 use super::{
+    header,
     layout::Columns,
     time, view,
-    widgets::{header, label, title_control, TitleControl},
+    widgets::{label, title_control, TitleControl},
 };
-use crate::{i18n::tr, ui::style};
+use crate::{
+    i18n::tr,
+    ui::{playlist_tracks::Order, style},
+};
 use eframe::egui;
 use musicfs_server_adapter::RecommendedPlaylistDetail;
 
@@ -12,13 +16,15 @@ pub(crate) fn online_tracks(
     scroll: egui::ScrollArea,
     detail: &RecommendedPlaylistDetail,
     order: &[usize],
+    sort: (Order, bool),
     source_name: &str,
     can_play: bool,
     has_more: bool,
     mut paint_cover: impl FnMut(&egui::Ui, egui::Rect, Option<&str>),
-) -> (Option<usize>, bool) {
+) -> (Option<usize>, bool, Option<Order>) {
     let mut play = None;
     let mut more_visible = false;
+    let mut sort_column = None;
     let width = view::width(ui);
     view::show(
         ui,
@@ -28,7 +34,7 @@ pub(crate) fn online_tracks(
         order.len() + usize::from(has_more),
         |ui, rect, columns, slot| {
             let Some(slot) = slot else {
-                header(ui, rect, columns, |_, _| {});
+                sort_column = header::show(ui, rect, columns, Some(sort), |_, _| {});
                 return;
             };
             let Some(&index) = order.get(slot) else {
@@ -108,5 +114,5 @@ pub(crate) fn online_tracks(
             );
         },
     );
-    (play, more_visible)
+    (play, more_visible, sort_column)
 }

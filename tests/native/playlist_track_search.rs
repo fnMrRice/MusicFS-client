@@ -23,15 +23,19 @@ async fn fixture() -> (ServerSession, Receiver<(String, Option<String>)>) {
     };
     let session = super::http_fixture::session(move |url| match url.path() {
         "/api/v1/playlists/local/snapshots/1" => {
-            let offset = url.query_pairs().find(|(k, _)| k == "offset").unwrap().1.into_owned();
-            let first = offset == "0";
-            requests.send(("local".into(), (!first).then_some(offset))).unwrap();
-            let rows = if first { 0..50 } else { 50..51 };
-            let mut items: Vec<_> = rows.map(|i| json!({"entryId":format!("e{i}"),"source":{"trackId":format!("song-{i}")}})).collect();
-            if !first {
-                items.push(json!({"entryId":"extra","source":{"remoteSourceId":"imported"}}));
-            }
-            json!({"playlistId":"local","revision":1,"nextOffset":first.then_some(50),"items":items})
+            assert!(url.query_pairs().any(|(k, v)| k == "order" && v == "addedDesc"));
+            let param = |name| url.query_pairs().find(|(k, _)| k == name).unwrap().1.parse::<usize>().unwrap();
+            let (offset, limit) = (param("offset"), param("limit"));
+            requests.send(("local".into(), Some(format!("{offset}:{limit}")))).unwrap();
+            let end = (offset + limit).min(52);
+            let items: Vec<_> = (offset..end).map(|pos| {
+                if pos == 51 {
+                    json!({"entryId":"extra","source":{"remoteSourceId":"imported"}})
+                } else {
+                    json!({"entryId":format!("e{pos}"),"source":{"trackId":format!("song-{pos}")}})
+                }
+            }).collect();
+            json!({"playlistId":"local","revision":1,"total":52,"nextOffset":(end < 52).then_some(end),"items":items})
         }
         path if path.starts_with("/api/v1/library/tracks/song-") => server_track(path.rsplit('/').next().unwrap()),
         "/api/v1/source-refs/lookup" => json!({"items":[{
@@ -40,6 +44,9 @@ async fn fixture() -> (ServerSession, Receiver<(String, Option<String>)>) {
         }]}),
         "/api/v1/library/favorites" | "/api/v1/online-instances/test/playlists/remote/tracks" => {
             let online = url.path().ends_with("/tracks");
+            if online {
+                assert!(url.query_pairs().any(|(k, v)| k == "order" && v == "addedDesc"));
+            }
             let after = url.query_pairs().find(|(k, _)| k == "cursor").map(|(_, v)| v.into_owned());
             let first = after.is_none();
             requests.send((if online { "remote" } else { "favorites" }.into(), after)).unwrap();
@@ -152,15 +159,17 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
         let (sort_id, sort) = tree
             .nodes
             .iter()
-            .find(|(_, n)| n.role() == Role::ComboBox)
+            .find(|(_, n)| n.role() == Role::Button && n.label() == Some(tr("曲名")))
             .unwrap();
-        let sort = sort.bounds().unwrap();
         let search = search.bounds().unwrap();
-        assert!(search.x1 <= sort.x0 && search.y0 < sort.y1 && sort.y0 < search.y1);
-        assert_eq!(
-            requests.try_iter().collect::<Vec<_>>(),
-            [(scope.into(), None)]
-        );
+        assert!(search.x0 < 20. && search.y1 <= sort.bounds().unwrap().y0);
+        assert!(!tree.nodes.iter().any(|(_, n)| n.role() == Role::ComboBox));
+        let first_requests = if scope == "local" {
+            vec![(scope.into(), Some("0:50".into()))]
+        } else {
+            vec![(scope.into(), None)]
+        };
+        assert_eq!(requests.try_iter().collect::<Vec<_>>(), first_requests);
         frame(vec![Event::AccessKitActionRequest(ActionRequest {
             action: Action::Focus,
             target: *edit,
@@ -178,6 +187,12 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
             .1;
         assert_eq!(hit.role(), Role::Button);
         assert_eq!(hit.is_disabled(), online);
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| { n.role() == Role::Label && n.value() == Some("51") }),
+            "Filtering renumbered the matching track on {scope}"
+        );
         assert!(!tree.nodes.iter().any(|(_, n)| n
             .label()
             .or(n.value())
@@ -186,7 +201,14 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
             requests.try_iter().collect::<Vec<_>>(),
             [(
                 scope.into(),
-                Some(if scope == "local" { "50" } else { "page-two" }.into())
+                Some(
+                    if scope == "local" {
+                        "50:50"
+                    } else {
+                        "page-two"
+                    }
+                    .into()
+                )
             )]
         );
         if !online {
@@ -279,24 +301,10 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
                     data: None,
                 })
             };
-            let sort_center = egui::pos2(
-                (sort.x0 + sort.x1) as f32 * 0.5,
-                (sort.y0 + sort.y1) as f32 * 0.5,
-            );
-            frame(vec![Event::PointerMoved(sort_center), click(*sort_id)]);
-            let menu = wait(&mut frame, |tree| {
-                tree.nodes
-                    .iter()
-                    .any(|(_, n)| n.label() == Some(tr("曲名")) && n.role() == Role::Button)
+            frame(vec![click(*sort_id)]);
+            let sorted = wait(&mut frame, |tree| {
+                needle_is_visible(tree) && tree.nodes.iter().any(|(_, n)| n.label() == Some(&other))
             });
-            let title_sort = menu
-                .nodes
-                .iter()
-                .find(|(_, n)| n.label() == Some(tr("曲名")) && n.role() == Role::Button)
-                .unwrap()
-                .0;
-            frame(vec![click(title_sort)]);
-            let sorted = wait(&mut frame, needle_is_visible);
             let row_y = |label: &str| {
                 sorted
                     .nodes
@@ -309,6 +317,16 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
                     .y0
             };
             assert!(row_y(&needle) < row_y(&other));
+            let number_header = sorted
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::Button && n.label() == Some("#"))
+                .unwrap()
+                .0;
+            frame(vec![click(number_header)]);
+            wait(&mut frame, |tree| !needle_is_visible(tree));
+            frame(vec![click(number_header)]);
+            wait(&mut frame, needle_is_visible);
             assert!(requests.try_iter().next().is_none());
         } else {
             assert_eq!(signed.catalog.tracks.items.len(), 51);

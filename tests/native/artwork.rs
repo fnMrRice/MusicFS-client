@@ -1,6 +1,22 @@
 use super::*;
 use tokio::{runtime::Builder, sync::oneshot};
 
+#[tokio::test]
+async fn decodes_playlist_cover_with_the_netease_jpeg_content_type() {
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+        .encode_image(&image::GrayImage::from_pixel(160, 80, image::Luma([72])))
+        .unwrap();
+    let session = crate::ui::http_fixture::session_with_response(move |method, url| {
+        assert_eq!(method, "GET");
+        assert_eq!(url.path(), "/api/v1/media/cover");
+        ("200 OK", "image/jpg", jpeg.clone())
+    })
+    .await;
+    let image = read_thumbnail(session, "cover".into()).await.unwrap();
+    assert_eq!(image.size, [160, 80]);
+}
+
 #[test]
 fn limits_requests_and_keeps_ready_and_failed_results() {
     let ctx = egui::Context::default();

@@ -124,6 +124,115 @@ fn keyboard_accessible_row_controls_dispatch_only_their_own_action() {
 }
 
 #[test]
+fn playlist_headers_dispatch_sort_and_expose_the_current_direction() {
+    use crate::ui::playlist_tracks::Order;
+    use egui::accesskit::SortDirection;
+
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    let render = |sort, events| {
+        let mut clicked = None;
+        let mut active_tint = egui::Color32::TRANSPARENT;
+        let output = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    active_tint = style::accent(ui);
+                    let rect = Rect::from_min_size(
+                        egui::pos2(10., 10.),
+                        egui::vec2(1000., layout::HEADER),
+                    );
+                    clicked =
+                        header::show(ui, rect, &Columns::new(rect.width(), true), sort, |_, _| {});
+                });
+            },
+        );
+        let marks: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Mesh(mesh) => mesh.vertices.first().map(|v| v.color),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(marks.len(), if sort.is_some() { 5 } else { 0 });
+        assert_eq!(
+            marks.iter().filter(|tint| **tint == active_tint).count(),
+            usize::from(sort.is_some())
+        );
+        (output.platform_output.accesskit_update.unwrap(), clicked)
+    };
+    let (plain, _) = render(None, vec![]);
+    assert!(!plain.nodes.iter().any(|(_, n)| n.role() == Role::Button));
+    for (column, label) in [
+        (Order::Original, "#"),
+        (Order::Title, "曲名"),
+        (Order::Artist, "歌手"),
+        (Order::Album, "专辑"),
+        (Order::Duration, "时长"),
+    ] {
+        for descending in [false, true] {
+            let sort = Some((column, descending));
+            let (tree, _) = render(sort, vec![]);
+            let buttons: Vec<_> = tree
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == Role::Button)
+                .collect();
+            assert_eq!(buttons.len(), 5);
+            let (target, active) = buttons
+                .iter()
+                .find(|(_, n)| n.label() == Some(tr(label)))
+                .unwrap();
+            let direction = if descending {
+                SortDirection::Descending
+            } else {
+                SortDirection::Ascending
+            };
+            assert_eq!(active.sort_direction(), Some(direction));
+            assert_eq!(
+                buttons
+                    .iter()
+                    .filter(|(_, n)| n.sort_direction().is_some())
+                    .count(),
+                1
+            );
+            let (_, clicked) = render(
+                sort,
+                vec![Event::AccessKitActionRequest(ActionRequest {
+                    action: Action::Click,
+                    target: *target,
+                    data: None,
+                })],
+            );
+            assert!(clicked == Some(column));
+        }
+    }
+}
+
+#[test]
+fn row_numbers_fit_in_compact_and_wide_tables() {
+    for (width, number) in [(320., "999"), (1000., "99999")] {
+        let ctx = Context::default();
+        let output = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let row = Rect::from_min_size(egui::pos2(10., 10.), egui::vec2(width, HEIGHT));
+                let number_cell = Columns::online(width).cells(row)[1];
+                widgets::label(ui, number_cell, "number", number, egui::Color32::WHITE, 12.);
+            });
+        });
+        assert!(output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Text(t)
+            if t.galley.text() == number && !t.galley.elided)));
+    }
+}
+
+#[test]
 #[ignore = "requires an isolated MusicFS server with a single-source track"]
 fn single_source_row_expands_and_collapses() {
     use musicfs_player_core::Player;
@@ -179,6 +288,7 @@ fn single_source_row_expands_and_collapses() {
                             &actions,
                             svc,
                             0,
+                            1,
                             false,
                             true,
                             None,

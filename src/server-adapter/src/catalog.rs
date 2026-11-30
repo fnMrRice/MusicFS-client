@@ -66,6 +66,7 @@ struct Entry {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Snapshot {
+    total: u64,
     items: Vec<Entry>,
     next_offset: Option<u64>,
     revision: u64,
@@ -305,6 +306,27 @@ impl ServerSession {
         revision: u64,
         cursor: Option<&str>,
     ) -> Result<Page<Track>> {
+        self.ordered_playlist_tracks(id, revision, cursor, false)
+            .await
+    }
+
+    pub async fn playlist_tracks_newest(
+        &self,
+        id: &str,
+        revision: u64,
+        cursor: Option<&str>,
+    ) -> Result<Page<Track>> {
+        self.ordered_playlist_tracks(id, revision, cursor, true)
+            .await
+    }
+
+    async fn ordered_playlist_tracks(
+        &self,
+        id: &str,
+        revision: u64,
+        cursor: Option<&str>,
+        newest: bool,
+    ) -> Result<Page<Track>> {
         check_id(id)?;
         if revision == 0 {
             return Ok(Page {
@@ -316,20 +338,26 @@ impl ServerSession {
             .unwrap_or("0")
             .parse()
             .map_err(|_| "Invalid playlist offset.")?;
+        let limit = 50;
         let mut url = self.url(&format!("playlists/{id}/snapshots/{revision}"));
         url.query_pairs_mut()
             .append_pair("limit", "50")
             .append_pair("offset", &offset.to_string());
+        if newest {
+            url.query_pairs_mut().append_pair("order", "addedDesc");
+        }
         let snapshot: Snapshot = self.get(url).await?;
+        let end = offset.saturating_add(limit).min(snapshot.total);
         if snapshot.revision != revision
             || snapshot.playlist_id != id
-            || snapshot.next_offset.is_some_and(|next| next <= offset)
+            || offset > snapshot.total
+            || snapshot.items.len() as u64 != end - offset
+            || snapshot.next_offset != (end < snapshot.total).then_some(end)
         {
             return Err("Invalid playlist snapshot.".into());
         }
-        let items = self.playlist_rows(snapshot.items).await?;
         Ok(Page {
-            items,
+            items: self.playlist_rows(snapshot.items).await?,
             next_cursor: snapshot.next_offset.map(|n| n.to_string()),
         })
     }

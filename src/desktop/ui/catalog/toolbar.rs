@@ -190,6 +190,10 @@ impl Catalog {
         };
         let row = |ui: &mut egui::Ui| {
             ui.spacing_mut().interact_size.y = 38.;
+            if query.is_playlist() && self.playlist.tools.show(ui) {
+                self.rebuild_playlist_view();
+                ui.ctx().request_repaint();
+            }
             if all {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 ui.spacing_mut().item_spacing.x = 6.;
@@ -265,13 +269,6 @@ impl Catalog {
                 return;
             }
             if query.is_playlist() {
-                if self.playlist.tools.show(ui) {
-                    self.playlist.rebuild(&mut self.tracks.items);
-                    self.matching.clear_selection();
-                    self.versions.clear_expanded();
-                    self.complete = None;
-                    ui.ctx().request_repaint();
-                }
                 return;
             }
             let sort = |ui: &mut egui::Ui| {

@@ -32,7 +32,7 @@ impl Columns {
         } else {
             30.
         };
-        let number = if width >= 680. { 33. } else { 25. };
+        let number = if width >= 680. { 56. } else { 42. };
         let actions = if !catalog {
             0.
         } else if width >= 810. {

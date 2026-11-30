@@ -1,35 +1,31 @@
-use crate::{
-    i18n::tr,
-    icons,
-    ui::style::{self, ComboBoxMotion},
-};
+use crate::{i18n::tr, icons};
 use eframe::egui;
 use musicfs_server_adapter::Track;
+use std::cmp::Reverse;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Order {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Order {
     #[default]
     Original,
     Title,
     Artist,
     Album,
+    Duration,
 }
 
-impl Order {
-    fn label(self) -> &'static str {
-        tr(match self {
-            Self::Original => "默认顺序",
-            Self::Title => "曲名",
-            Self::Artist => "歌手",
-            Self::Album => "专辑",
-        })
-    }
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) enum SortValue {
+    Number(u64),
+    Text(String),
+    DescendingText(Reverse<String>),
+    Missing,
 }
 
 pub(crate) struct Metadata<'a> {
     pub title: &'a str,
     pub artists: &'a [String],
     pub album: Option<&'a str>,
+    pub duration_ms: Option<u64>,
 }
 
 impl<'a> From<&'a Track> for Metadata<'a> {
@@ -38,6 +34,7 @@ impl<'a> From<&'a Track> for Metadata<'a> {
             title: &track.title,
             artists: &track.artists,
             album: track.album.as_deref(),
+            duration_ms: track.source().and_then(|s| s.duration_ms),
         }
     }
 }
@@ -47,11 +44,12 @@ pub(crate) struct PlaylistTools {
     text: String,
     terms: Vec<String>,
     order: Order,
+    descending: bool,
 }
 
 impl PlaylistTools {
     pub fn active(&self) -> bool {
-        !self.terms.is_empty() || self.order != Order::Original
+        self.searching() || self.sorted()
     }
 
     pub fn searching(&self) -> bool {
@@ -59,47 +57,33 @@ impl PlaylistTools {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) -> bool {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let previous = self.order;
-            egui::ComboBox::from_id_salt("playlist-track-sort")
-                .width(108.)
-                .selected_text(self.order.label())
-                .show_animated(ui, |ui| {
-                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                        for order in [Order::Original, Order::Title, Order::Artist, Order::Album] {
-                            style::selectable_value(ui, &mut self.order, order, order.label());
-                        }
-                    });
-                });
-            let clear =
-                !self.text.is_empty() && icons::button(ui, "close", tr("清除"), 28., 14.).clicked();
-            if clear {
-                self.text.clear();
-            }
-            let field = ui.add_sized(
-                [190., 36.],
-                egui::TextEdit::singleline(&mut self.text)
-                    .id(egui::Id::new("active-playlist-track-query"))
-                    .hint_text(tr("搜索当前列表"))
-                    .margin(egui::Margin::symmetric(12, 4))
-                    .vertical_align(egui::Align::Center)
-                    .char_limit(256),
-            );
-            if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
-                field.request_focus();
-            }
-            if field.changed() || clear {
-                self.terms = self
-                    .text
-                    .split_whitespace()
-                    .map(str::to_lowercase)
-                    .collect();
-                true
-            } else {
-                previous != self.order
-            }
-        })
-        .inner
+        let field = ui.add_sized(
+            [190., 36.],
+            egui::TextEdit::singleline(&mut self.text)
+                .id(egui::Id::new("active-playlist-track-query"))
+                .hint_text(tr("搜索当前列表"))
+                .margin(egui::Margin::symmetric(12, 4))
+                .vertical_align(egui::Align::Center)
+                .char_limit(256),
+        );
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
+            field.request_focus();
+        }
+        let clear =
+            !self.text.is_empty() && icons::button(ui, "close", tr("清除"), 28., 14.).clicked();
+        if clear {
+            self.text.clear();
+        }
+        if field.changed() || clear {
+            self.terms = self
+                .text
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect();
+            true
+        } else {
+            false
+        }
     }
 
     pub fn matches(&self, meta: &Metadata<'_>) -> bool {
@@ -117,15 +101,37 @@ impl PlaylistTools {
     }
 
     pub fn sorted(&self) -> bool {
-        self.order != Order::Original
+        self.order != Order::Original || self.descending
     }
 
-    pub fn sort_key(&self, meta: Metadata<'_>) -> String {
-        match self.order {
-            Order::Artist => meta.artists.join(" / ").to_lowercase(),
-            Order::Album => meta.album.unwrap_or_default().to_lowercase(),
-            _ => meta.title.to_lowercase(),
-        }
+    pub fn sort_state(&self) -> (Order, bool) {
+        (self.order, self.descending)
+    }
+
+    pub fn toggle_sort(&mut self, column: Order) {
+        self.descending = self.order == column && !self.descending;
+        self.order = column;
+    }
+
+    pub fn sort_key(&self, number: u64, meta: Metadata<'_>) -> (SortValue, u64) {
+        let numeric = |n| SortValue::Number(if self.descending { u64::MAX - n } else { n });
+        let text = |s: String| {
+            if self.descending {
+                SortValue::DescendingText(Reverse(s))
+            } else {
+                SortValue::Text(s)
+            }
+        };
+        let key = match self.order {
+            Order::Original => numeric(number),
+            Order::Title => text(meta.title.to_lowercase()),
+            Order::Artist => text(meta.artists.join(" / ").to_lowercase()),
+            Order::Album => meta
+                .album
+                .map_or(SortValue::Missing, |s| text(s.to_lowercase())),
+            Order::Duration => meta.duration_ms.map_or(SortValue::Missing, numeric),
+        };
+        (key, number)
     }
 }
 
@@ -134,14 +140,31 @@ pub(super) struct LocalTracks {
     pub tools: PlaylistTools,
     // 普通浏览直接使用表格数据。启用筛选或排序后保留原顺序，清除时无需重新读取快照。
     original: Option<Vec<Track>>,
+    numbers: Vec<usize>,
+    scroll_reset: bool,
 }
 
 impl LocalTracks {
     pub fn reset_pages(&mut self) {
         self.original = None;
+        self.numbers.clear();
+        self.scroll_reset = true;
+    }
+
+    pub fn take_scroll_reset(&mut self) -> bool {
+        std::mem::take(&mut self.scroll_reset)
+    }
+
+    pub fn number(&self, visible_index: usize) -> usize {
+        self.numbers
+            .get(visible_index)
+            .copied()
+            .unwrap_or(visible_index + 1)
     }
 
     pub fn rebuild(&mut self, visible: &mut Vec<Track>) {
+        self.scroll_reset = true;
+        self.numbers.clear();
         if !self.tools.active() {
             if let Some(original) = self.original.take() {
                 *visible = original;
@@ -150,12 +173,12 @@ impl LocalTracks {
         }
         let original = self.original.get_or_insert_with(|| std::mem::take(visible));
         visible.clear();
-        visible.extend(
-            original
-                .iter()
-                .filter(|t| self.tools.matches(&Metadata::from(*t)))
-                .cloned(),
-        );
+        for (i, track) in original.iter().enumerate() {
+            if self.tools.matches(&Metadata::from(track)) {
+                self.numbers.push(i + 1);
+                visible.push(track.clone());
+            }
+        }
         self.sort(visible);
     }
 
@@ -164,18 +187,25 @@ impl LocalTracks {
             visible.extend(page);
             return;
         }
-        visible.extend(
-            page.iter()
-                .filter(|t| self.tools.matches(&Metadata::from(*t)))
-                .cloned(),
-        );
-        self.original.get_or_insert_with(Vec::new).extend(page);
+        let original = self.original.get_or_insert_with(Vec::new);
+        for (i, track) in page.iter().enumerate() {
+            if self.tools.matches(&Metadata::from(track)) {
+                self.numbers.push(original.len() + i + 1);
+                visible.push(track.clone());
+            }
+        }
+        original.extend(page);
         self.sort(visible);
     }
 
-    fn sort(&self, visible: &mut [Track]) {
+    fn sort(&mut self, visible: &mut Vec<Track>) {
         if self.tools.sorted() {
-            visible.sort_by_cached_key(|track| self.tools.sort_key(Metadata::from(track)));
+            let mut rows: Vec<_> = self.numbers.drain(..).zip(visible.drain(..)).collect();
+            rows.sort_by_cached_key(|(n, track)| {
+                self.tools.sort_key(*n as u64, Metadata::from(track))
+            });
+            self.numbers.extend(rows.iter().map(|(n, _)| *n));
+            visible.extend(rows.into_iter().map(|(_, track)| track));
         }
     }
 }
@@ -212,11 +242,40 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(&rows), ["disc", "local", "auto", "cloud"]);
+        assert_eq!(view.numbers, [4, 2, 1, 3]);
         view.tools.terms = vec!["song".into()];
         view.rebuild(&mut rows);
         assert_eq!(ids(&rows), ["auto", "cloud"]);
+        assert_eq!(view.numbers, [1, 3]);
+        view.tools.toggle_sort(Order::Original);
+        view.tools.toggle_sort(Order::Original);
+        view.rebuild(&mut rows);
+        assert_eq!(view.numbers, [3, 1]);
         view.tools = Default::default();
         view.rebuild(&mut rows);
         assert_eq!(ids(&rows), ["auto", "local", "cloud", "disc"]);
+        assert_eq!(view.number(3), 4);
+    }
+
+    #[test]
+    fn duration_sort_is_numeric_and_keeps_unknown_durations_last() {
+        let mut tools = PlaylistTools::default();
+        let durations = [None, Some(90_000), Some(7_000), Some(7_000)];
+        let mut order = [0, 1, 2, 3];
+        for expected in [[2, 3, 1, 0], [1, 2, 3, 0]] {
+            tools.toggle_sort(Order::Duration);
+            order.sort_by_cached_key(|&i| {
+                tools.sort_key(
+                    i as u64,
+                    Metadata {
+                        title: "",
+                        artists: &[],
+                        album: None,
+                        duration_ms: durations[i],
+                    },
+                )
+            });
+            assert_eq!(order, expected);
+        }
     }
 }

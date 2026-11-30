@@ -1,4 +1,4 @@
-use super::{layout::Columns, row::RowEvent, *};
+use super::{row::RowEvent, *};
 use crate::icons;
 use egui::{pos2, vec2, Align, Color32, Layout, Rect, Response, RichText, Sense, UiBuilder, Vec2};
 use musicfs_player_core::Status;
@@ -35,44 +35,6 @@ pub(super) fn label(
     contents(ui, rect, id)
         .add(egui::Label::new(RichText::new(text).size(size).color(color)).truncate())
         .on_hover_text(text);
-}
-
-pub(super) fn header(
-    ui: &mut egui::Ui,
-    rect: Rect,
-    c: &Columns,
-    checkbox: impl FnOnce(&mut egui::Ui, Rect),
-) {
-    let dark = ui.visuals().dark_mode;
-    ui.painter().rect_filled(
-        rect,
-        egui::CornerRadius {
-            nw: 9,
-            ne: 9,
-            sw: 0,
-            se: 0,
-        },
-        style::surface(dark),
-    );
-    let cells = c.cells(rect);
-    if c.check > 0. {
-        checkbox(ui, check_rect(cells[0]));
-    }
-    for (idx, name) in [
-        (1, "#"),
-        (2, "曲名"),
-        (3, "歌手"),
-        (4, "专辑"),
-        (5, "来源"),
-        (6, "格式"),
-        (7, "时长"),
-    ] {
-        let mut r = cells[idx];
-        if idx == 2 {
-            r.min.x += 6.;
-        }
-        label(ui, r, name, tr(name), style::muted(dark), 13.);
-    }
 }
 
 pub(super) fn select_all(ui: &mut egui::Ui, rect: Rect, data: &mut Catalog) {

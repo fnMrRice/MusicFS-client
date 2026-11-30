@@ -231,7 +231,10 @@ pub enum TrackQuery {
 
 impl TrackQuery {
     pub fn is_playlist(&self) -> bool {
-        matches!(self, Self::Favorites | Self::Playlist { .. } | Self::History)
+        matches!(
+            self,
+            Self::Favorites | Self::Playlist { .. } | Self::History
+        )
     }
 
     pub async fn fetch(
@@ -246,7 +249,9 @@ impl TrackQuery {
             }
             Self::History => server.history(after).await,
             Self::Favorites => server.favorites(after).await,
-            Self::Playlist { id, revision } => server.playlist_tracks(id, *revision, after).await,
+            Self::Playlist { id, revision } => {
+                server.playlist_tracks_newest(id, *revision, after).await
+            }
             Self::Category { tab, id, query } => {
                 server
                     .category_tracks(

@@ -1,3 +1,4 @@
+mod header;
 #[cfg(test)]
 mod interaction_tests;
 mod layout;
@@ -106,22 +107,35 @@ pub fn tracks(
     );
     let mut event = None;
     let mut more = false;
+    let sort = query
+        .is_playlist()
+        .then(|| data.playlist.tools.sort_state());
+    let mut sort_column = None;
     let dark = ui.visuals().dark_mode;
+    let mut scroll = egui::ScrollArea::vertical().id_salt("track-data");
+    if sort.is_some() && data.playlist.take_scroll_reset() {
+        scroll = scroll.vertical_scroll_offset(0.);
+    }
     view::show(
         ui,
-        egui::ScrollArea::vertical().id_salt("track-data"),
+        scroll,
         table_width,
         |w| Columns::new(w, !library),
         lines.len,
         |ui, rect, cols, slot| {
             let Some(line) = slot else {
-                widgets::header(ui, rect, cols, |ui, rect| {
+                sort_column = header::show(ui, rect, cols, sort, |ui, rect| {
                     widgets::select_all(ui, rect, data)
                 });
                 return;
             };
             match lines.at(line) {
                 Line::Track(i) => {
+                    let number = if sort.is_some() {
+                        data.playlist.number(i)
+                    } else {
+                        i + 1
+                    };
                     if let Some(result) = row::show(
                         ui,
                         rect,
@@ -130,6 +144,7 @@ pub fn tracks(
                         actions,
                         svc,
                         i,
+                        number,
                         favorites,
                         library,
                         active_source,
@@ -161,7 +176,11 @@ pub fn tracks(
             }
         },
     );
-    if let Some((i, event)) = event {
+    if let Some(column) = sort_column {
+        data.playlist.tools.toggle_sort(column);
+        data.rebuild_playlist_view();
+        ui.ctx().request_repaint();
+    } else if let Some((i, event)) = event {
         apply(ui, svc, data, actions, lists, i, event, favorites);
     } else if more {
         data.more(ui, svc);

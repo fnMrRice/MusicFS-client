@@ -103,9 +103,10 @@ impl ServerSession {
             .next()
             .unwrap_or("")
             .trim();
+        // 网易云封面 CDN 使用 image/jpg 标记 JPEG 图片。
         if !matches!(
             mime,
-            "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+            "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif"
         ) {
             return Err("Unsupported cover image format.".into());
         }

@@ -26,6 +26,7 @@ pub(crate) struct Detail {
     seen: HashSet<String>,
     tools: PlaylistTools,
     order: Vec<usize>,
+    sort_changed: bool,
 }
 
 impl Detail {
@@ -52,6 +53,7 @@ impl Detail {
             seen: HashSet::new(),
             tools: Default::default(),
             order: Vec::new(),
+            sort_changed: false,
         }
     }
 
@@ -131,10 +133,10 @@ impl Detail {
                     ui.heading(&detail.playlist.title);
                     actions(ui, &detail.playlist);
                 });
-                if let Some(creator) = &detail.playlist.creator {
-                    ui.label(creator);
-                }
                 ui.horizontal_wrapped(|ui| {
+                    if let Some(creator) = &detail.playlist.creator {
+                        ui.label(creator);
+                    }
                     ui.weak(detail.playlist.track_count.map_or_else(
                         || tr("已读取 {0} 首").replace("{0}", &detail.entries.len().to_string()),
                         |n| tr("{0} 首").replace("{0}", &n.to_string()),
@@ -147,7 +149,8 @@ impl Detail {
             ui.weak(tr("来源只返回了部分曲目。"));
         }
         ui.add_space(10.0);
-        let changed = ui.horizontal(|ui| self.tools.show(ui)).inner;
+        let changed = ui.horizontal(|ui| self.tools.show(ui)).inner || self.sort_changed;
+        self.sort_changed = false;
         if changed {
             self.order.clear();
             first_new = Some(0);
@@ -160,11 +163,13 @@ impl Detail {
                         title: &track.title,
                         artists: &track.artists,
                         album: track.album.as_deref(),
+                        duration_ms: track.duration_ms,
                     },
                     None => Metadata {
                         title: &entry.external_track_id,
                         artists: &[],
                         album: None,
+                        duration_ms: None,
                     },
                 }
             };
@@ -172,8 +177,9 @@ impl Detail {
                 (start..detail.entries.len()).filter(|&i| self.tools.matches(&metadata(i))),
             );
             if self.tools.sorted() {
-                self.order
-                    .sort_by_cached_key(|&i| self.tools.sort_key(metadata(i)));
+                self.order.sort_by_cached_key(|&i| {
+                    self.tools.sort_key(detail.entries[i].position, metadata(i))
+                });
             }
         }
         let has_more = detail.next_cursor.is_some();
@@ -200,16 +206,22 @@ impl Detail {
         if changed {
             scroll = scroll.vertical_scroll_offset(0.);
         }
-        let (selected, at_end) = online_tracks(
+        let (selected, at_end, sort_column) = online_tracks(
             ui,
             scroll,
             detail,
             &self.order,
+            self.tools.sort_state(),
             &self.source_name,
             self.can_play && !self.playback.busy(),
             has_more && self.request.error.is_none(),
             |ui, rect, url| artwork.paint(ui, rect, svc, url),
         );
+        if let Some(column) = sort_column {
+            self.tools.toggle_sort(column);
+            self.sort_changed = true;
+            ui.ctx().request_repaint();
+        }
         let play = selected.and_then(|i| detail.entries[i].track.clone());
         if has_more
             && (retry

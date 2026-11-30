@@ -78,6 +78,8 @@ impl Source {
 #[serde(rename_all = "camelCase")]
 pub struct ObservedEntry {
     pub position: u64,
+    #[serde(default, skip_serializing)]
+    added_at_ms: u64,
     pub external_track_id: String,
     #[serde(default)]
     pub track: Option<TrackInfo>,
@@ -170,7 +172,10 @@ impl ServerSession {
         online_id(external)?;
         let path = format!("online-instances/{instance}/playlists/{external}");
         let mut tracks_url = self.url(&format!("{path}/tracks"));
-        tracks_url.query_pairs_mut().append_pair("limit", "50");
+        tracks_url
+            .query_pairs_mut()
+            .append_pair("limit", "50")
+            .append_pair("order", "addedDesc");
         if let Some(after) = cursor {
             if after.is_empty() || after.len() > 1024 {
                 return Err("Invalid online playlist cursor.".into());
@@ -199,6 +204,7 @@ impl ServerSession {
                     .into_iter()
                     .map(|item| ObservedEntry {
                         position: item.position,
+                        added_at_ms: 0,
                         external_track_id: item.external_id,
                         unavailable: item.track.is_none(),
                         track: item.track,
@@ -221,10 +227,17 @@ impl ServerSession {
             Err(error) => return Err(error),
         }
         let url = self.url(&path);
-        let details: RecommendedPlaylistDetail =
+        let mut details: RecommendedPlaylistDetail =
             decode(self.send(Method::GET, url, None).await?).await?;
         if details.playlist.external_id != external || details.entries.len() > 10_000 {
             return Err("Invalid MusicFS online playlist observation.".into());
+        }
+        // 仅提供观察接口的来源一次返回所有条目，按与分页接口相同的规则编号。
+        details
+            .entries
+            .sort_by_key(|entry| std::cmp::Reverse(entry.added_at_ms));
+        for (position, entry) in details.entries.iter_mut().enumerate() {
+            entry.position = position as u64;
         }
         Ok(details)
     }

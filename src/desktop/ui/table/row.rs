@@ -25,6 +25,7 @@ pub(super) fn show(
     actions: &Actions,
     svc: Services<'_>,
     i: usize,
+    number: usize,
     favorites: bool,
     links: bool,
     active: Option<&str>,
@@ -49,13 +50,13 @@ pub(super) fn show(
     style::checkbox_style(&mut check_ui);
     data.matching.row(&mut check_ui, t);
     if current {
-        playback_indicator(ui, num, status, i + 1);
+        playback_indicator(ui, num, status, number);
     } else {
         label(
             ui,
             num,
             "number",
-            &(i + 1).to_string(),
+            &number.to_string(),
             style::muted(dark),
             12.,
         );

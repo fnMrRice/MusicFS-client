@@ -53,6 +53,13 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    pub(super) fn rebuild_playlist_view(&mut self) {
+        self.playlist.rebuild(&mut self.tracks.items);
+        self.matching.clear_selection();
+        self.versions.clear_expanded();
+        self.complete = None;
+    }
+
     pub fn reset_tracks(&mut self) {
         self.matching.clear_selection();
         self.versions = Default::default();

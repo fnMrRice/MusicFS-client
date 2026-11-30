@@ -6,6 +6,7 @@ mod lyrics;
 mod queue_dock;
 mod queue_list;
 mod queue_panel;
+mod queue_resize;
 mod queue_row;
 pub(crate) use queue_row::RowAction;
 mod queue_window;

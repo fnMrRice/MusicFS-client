@@ -5,11 +5,13 @@ use eframe::egui::{
     accesskit::{Action, ActionRequest, Role},
     Context, Event, FullOutput, Modifiers, Rect, ViewportId,
 };
-use musicfs_player_core::PlayerSnapshot;
+use musicfs_player_core::{PlayerCommand, PlayerSnapshot};
 
 struct Harness {
     ctx: Context,
     view: QueueView,
+    snapshot: PlayerSnapshot,
+    command: Option<PlayerCommand>,
     size: egui::Vec2,
     bar: Rect,
     focused: bool,
@@ -23,6 +25,8 @@ impl Harness {
         Self {
             ctx,
             view: QueueView::default(),
+            snapshot: PlayerSnapshot::default(),
+            command: None,
             size: egui::vec2(900., 650.),
             bar: Rect::NOTHING,
             focused: true,
@@ -44,16 +48,13 @@ impl Harness {
                 .exact_height(60.)
                 .show(ctx, |ui| ui.button(tr("播放队列")));
             self.bar = bar.response.rect;
-            assert!(self
-                .view
-                .show(
-                    ctx,
-                    self.bar,
-                    &bar.inner,
-                    &PlayerSnapshot::default(),
-                    &mut Default::default()
-                )
-                .is_none());
+            self.command = self.view.show(
+                ctx,
+                self.bar,
+                &bar.inner,
+                &self.snapshot,
+                &mut Default::default(),
+            );
         })
     }
 
@@ -142,6 +143,9 @@ fn unpin_returns_to_popup_and_the_player_toggle_hides_a_pinned_queue() {
     assert!(matches!(ui.view, QueueView::Popup));
 }
 
+#[path = "queue_window_embedded.rs"]
+mod embedded;
+
 mod native {
     use super::super::{queue_id, SIZE};
     use super::*;
@@ -152,6 +156,7 @@ mod native {
     struct ChildFrame {
         events: Vec<Event>,
         close_requested: bool,
+        bounds: Option<Rect>,
         focused: bool,
         output: Option<FullOutput>,
         builder: Option<ViewportBuilder>,
@@ -188,16 +193,19 @@ mod native {
                 assert!(builder.position.unwrap().distance(position) <= 1.);
                 child.builder = Some(builder);
             }
+            let bounds = child
+                .bounds
+                .unwrap_or_else(|| Rect::from_min_size(position, size));
             let mut input = egui::RawInput {
                 viewport_id: queue_id(),
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, bounds.size())),
                 events: std::mem::take(&mut child.events),
                 focused: child.focused,
                 ..Default::default()
             };
             let info = input.viewports.entry(queue_id()).or_default();
             info.parent = Some(ViewportId::ROOT);
-            info.outer_rect = Some(Rect::from_min_size(position, size));
+            info.outer_rect = Some(bounds);
             info.inner_rect = info.outer_rect;
             info.focused = Some(child.focused);
             if std::mem::take(&mut child.close_requested) {
@@ -254,6 +262,73 @@ mod native {
         assert_visible_frame(&ui.frame(vec![]), false);
         click_child(&child, "固定播放队列");
         assert_visible_frame(&ui.frame(vec![]), false);
+    }
+
+    #[test]
+    fn manually_placed_native_queue_retains_its_geometry_until_closed() {
+        let mut ui = Harness::new();
+        let child = attach_renderer(&ui);
+        ui.click("播放队列");
+        if cfg!(windows) {
+            ui.frame(vec![]);
+            click_child(&child, "固定播放队列");
+        } else {
+            ui.click("固定播放队列");
+        }
+        ui.frame(vec![]);
+        ui.frame(vec![]);
+        let pos = egui::pos2(160., 21.);
+        let button = |pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        child.borrow_mut().events = vec![Event::PointerMoved(pos), button(true)];
+        let started = ui.frame(vec![]);
+        assert!(started.viewport_output[&queue_id()]
+            .commands
+            .contains(&ViewportCommand::StartDrag));
+        child.borrow_mut().bounds = Some(Rect::from_min_size(
+            egui::pos2(280., 190.),
+            egui::vec2(485., 290.),
+        ));
+        child.borrow_mut().events = vec![button(false)];
+        ui.frame(vec![]);
+        click_child(&child, "取消固定播放队列");
+        let released = ui.frame(vec![]);
+        let geometry_changed = |out: &FullOutput| {
+            out.viewport_output[&queue_id()].commands.iter().any(|cmd| {
+                matches!(
+                    cmd,
+                    ViewportCommand::OuterPosition(_) | ViewportCommand::InnerSize(_)
+                )
+            })
+        };
+        assert!(!geometry_changed(&released));
+        assert!(
+            matches!(&ui.view,QueueView::Window(window) if !window.pinned && window.dock.customized())
+        );
+        ui.size = egui::vec2(380., 280.);
+        assert!(!geometry_changed(&ui.frame(vec![])));
+        assert_eq!(
+            child.borrow().builder.as_ref().unwrap().inner_size,
+            Some(SIZE)
+        );
+        child.borrow_mut().events.push(escape());
+        ui.frame(vec![]);
+        assert!(matches!(ui.view, QueueView::Hidden));
+        child.borrow_mut().builder = None;
+        child.borrow_mut().bounds = None;
+        ui.size = egui::vec2(900., 650.);
+        ui.click("播放队列");
+        if cfg!(windows) {
+            assert!(
+                matches!(&ui.view,QueueView::Window(window) if !window.pinned && !window.dock.customized())
+            );
+        } else {
+            assert!(matches!(&ui.view, QueueView::Popup));
+        }
     }
 
     #[cfg(windows)]

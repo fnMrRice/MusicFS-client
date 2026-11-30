@@ -23,10 +23,10 @@ pub(super) enum QueueView {
 pub(super) struct QueueWindow {
     pinned: bool,
     revealed: bool,
-    #[cfg(windows)]
     was_foreground: bool,
     popup_rect: Rect,
     initial_position: Option<Pos2>,
+    embedded_rect: Option<Rect>,
     dock: QueueDock,
 }
 
@@ -86,18 +86,23 @@ impl QueueView {
             return None;
         };
         if !window.pinned {
+            let menu_open = window.embedded_rect.is_some() && ctx.memory(|m| m.any_popup_open());
             let dismiss = ctx.input(|i| {
                 i.viewport().minimized == Some(true)
-                    || (i.pointer.any_pressed()
-                        && i.pointer
-                            .interact_pos()
-                            .is_some_and(|p| !toggle.rect.contains(p)))
+                    || (!menu_open
+                        && i.pointer.any_pressed()
+                        && i.pointer.interact_pos().is_some_and(|p| {
+                            !toggle.rect.contains(p)
+                                && !window.embedded_rect.is_some_and(|r| r.contains(p))
+                        }))
             });
             if dismiss || escape_pressed(ctx) {
                 *self = Self::Hidden;
                 return None;
             }
-            window.popup_rect = popup_rect;
+            if !window.dock.customized() {
+                window.popup_rect = popup_rect;
+            }
         }
         let response = window.show(ctx, host, snapshot, row_ui)?;
         if response.close {
@@ -106,11 +111,13 @@ impl QueueView {
             window.pinned = !window.pinned;
             if !window.pinned {
                 ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-                if native_popup {
-                    window.dock = QueueDock::new();
-                    ctx.send_viewport_cmd_to(queue_id(), ViewportCommand::InnerSize(size));
+                if window.dock.customized() {
+                    // 用户移动或缩放的窗口在当前屏幕位置取消固定；再次打开才回到播放栏。
+                    window.dock.release();
+                }
+                if window.embedded_rect.is_none() && (native_popup || window.dock.customized()) {
                     ctx.send_viewport_cmd_to(queue_id(), ViewportCommand::Focus);
-                } else {
+                } else if !window.dock.customized() {
                     *self = Self::Popup;
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                 }
@@ -181,15 +188,15 @@ impl QueueWindow {
         Self {
             pinned,
             revealed: false,
-            #[cfg(windows)]
             was_foreground: false,
             popup_rect,
             initial_position: host.map(|h| h.popup_position(popup_rect)),
+            embedded_rect: None,
             dock: QueueDock::new(),
         }
     }
 
-    fn left_foreground(&mut self) -> bool {
+    fn left_foreground(&mut self, _ctx: &Context) -> bool {
         // 主窗与队列交接焦点时，两边都可能短暂报告失焦。只在前台明确切到其他应用后收起。
         #[cfg(windows)]
         {
@@ -211,7 +218,14 @@ impl QueueWindow {
         }
         #[cfg(not(windows))]
         {
-            false
+            match _ctx.input(|i| i.viewport().focused) {
+                Some(true) => {
+                    self.was_foreground = true;
+                    false
+                }
+                Some(false) => self.was_foreground,
+                None => false,
+            }
         }
     }
 
@@ -247,32 +261,70 @@ impl QueueWindow {
         }
         ctx.show_viewport_immediate(id, builder, |ctx, class| {
             if class == ViewportClass::Embedded {
-                return egui::Window::new(title)
+                let mut window = egui::Window::new(title)
                     .id(id.0)
                     .title_bar(false)
                     .frame(panel_frame(ctx, true))
-                    .default_rect(self.popup_rect)
-                    .min_size(MIN_SIZE.min(size))
-                    .show(ctx, |ui| queue_panel::show(ui, snapshot, true, row_ui))
-                    .and_then(|r| r.inner);
+                    .movable(self.pinned)
+                    .resizable(self.pinned)
+                    .min_size(MIN_SIZE.min(size));
+                if self.embedded_rect.is_none() {
+                    window = window.fixed_rect(self.popup_rect);
+                }
+                let shown = window.show(ctx, |ui| {
+                    queue_panel::show(ui, snapshot, self.pinned, row_ui)
+                })?;
+                let previous = self.embedded_rect.replace(shown.response.rect);
+                if self.pinned {
+                    let (pressed, down, pos) = ctx.input(|i| {
+                        (
+                            i.pointer.primary_pressed(),
+                            i.pointer.primary_down(),
+                            i.pointer.interact_pos(),
+                        )
+                    });
+                    if pressed {
+                        if let Some(previous) =
+                            previous.filter(|r| pos.is_some_and(|p| r.expand(5.).contains(p)))
+                        {
+                            self.dock.begin_drag(previous);
+                        }
+                    }
+                    if !down {
+                        self.dock.finish_drag(shown.response.rect);
+                    }
+                }
+                return shown.inner;
+            }
+            #[cfg(not(windows))]
+            if self.pinned && ctx.input(|i| i.viewport().focused == Some(true)) {
+                self.was_foreground = true;
             }
             if ctx.input(|i| i.viewport().close_requested())
-                || (!self.pinned && (self.left_foreground() || escape_pressed(ctx)))
+                || (!self.pinned && (self.left_foreground(ctx) || escape_pressed(ctx)))
             {
                 return Some(PanelResponse {
                     close: true,
                     ..Default::default()
                 });
             }
-            let response = egui::CentralPanel::default()
+            let (response, resizing) = egui::CentralPanel::default()
                 .frame(panel_frame(ctx, false))
                 .show(ctx, |ui| {
-                    queue_panel::show(ui, snapshot, self.pinned, row_ui)
+                    if self.pinned {
+                        ui.spacing_mut().scroll.bar_outer_margin = super::queue_resize::EDGE_WIDTH;
+                    }
+                    let panel = queue_panel::show(ui, snapshot, self.pinned, row_ui);
+                    (panel, self.pinned && super::queue_resize::show(ui))
                 })
                 .inner;
-            if response.start_drag {
-                self.dock.begin_drag();
-                ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+            if resizing || response.start_drag {
+                if let Some(bounds) = ctx.input(|i| i.viewport().outer_rect) {
+                    self.dock.begin_drag(bounds * ctx.pixels_per_point());
+                }
+                if !resizing {
+                    ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+                }
             }
             if let Some(pos) = self.dock.update(ctx, host) {
                 ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));

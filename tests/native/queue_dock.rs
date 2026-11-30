@@ -65,7 +65,7 @@ fn dropping_against_inner_or_outer_edges_preserves_the_parallel_offset() {
         (child(1104., 803.), pos2(1100., 800.)),
     ] {
         let mut dock = QueueDock::new();
-        dock.begin_drag();
+        dock.begin_drag(child(70., 30.));
         assert_eq!(dock.target(main, dropped, true), None);
         assert_eq!(dock.target(main, dropped, false), Some(aligned));
         let offset = vec2(-340., 189.);
@@ -87,13 +87,13 @@ fn edges_follow_resize_and_the_popup_corner_can_be_reattached() {
         ..main
     };
     let mut dock = QueueDock::new();
-    dock.begin_drag();
+    dock.begin_drag(child(70., 30.));
     assert_eq!(dock.target(main, right, false), Some(pos2(1100., 420.)));
     assert_eq!(dock.target(bigger, right, false), Some(pos2(1500., 570.)));
-    dock.begin_drag();
+    dock.begin_drag(child(70., 30.));
     assert_eq!(dock.target(main, child(840., 410.), false), None);
     assert_eq!(dock.target(bigger, child(840., 410.), false), None);
-    dock.begin_drag();
+    dock.begin_drag(child(70., 30.));
     let near_popup = child(788., 444.);
     assert_eq!(dock.target(main, near_popup, false), Some(pos2(780., 440.)));
     assert_eq!(
@@ -107,11 +107,31 @@ fn distant_edge_extensions_and_a_free_window_stay_independent() {
     let main = host();
     let distant = child(1096., -550.);
     let mut dock = QueueDock::new();
-    dock.begin_drag();
+    dock.begin_drag(child(70., 30.));
     assert_eq!(dock.target(main, distant, false), None);
     let moved = HostGeometry {
         outer: main.outer.translate(vec2(0., -500.)),
         ..main
     };
     assert_eq!(dock.target(moved, distant, false), None);
+}
+
+#[test]
+fn a_header_click_keeps_its_attachment_and_releasing_a_moved_queue_keeps_its_bounds() {
+    let host = host();
+    let home = Rect::from_min_size(host.home - vec2(300., 240.), vec2(300., 240.));
+    let mut dock = QueueDock::new();
+    dock.begin_drag(home);
+    assert_eq!(dock.target(host, home, false), Some(home.min));
+    assert!(!dock.customized());
+    let resized = Rect::from_min_size(home.min, vec2(360., 260.));
+    dock.begin_drag(home);
+    assert_eq!(dock.target(host, resized, true), None);
+    dock.target(host, resized, false);
+    assert!(dock.customized());
+    dock.begin_drag(resized);
+    let edge = child(1106., 280.);
+    assert_eq!(dock.target(host, edge, false), Some(pos2(1100., 280.)));
+    dock.release();
+    assert_eq!(dock.target(host, edge, false), None);
 }

@@ -4,6 +4,7 @@ use eframe::egui::{self, Align2, FontId, Rect, Sense, Ui};
 use musicfs_player_core::{PlayerCommand, PlayerSnapshot};
 
 pub(super) const ROW_HEIGHT: f32 = 47.;
+const BOTTOM_PADDING: f32 = 12.;
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -39,6 +40,8 @@ pub(super) fn show(
     let saved = ui.data(|d| d.get_temp::<(egui::Id, f32)>(scroll_key));
     let mut area = egui::ScrollArea::vertical()
         .id_salt("queue-tracks")
+        .max_height((ui.available_height() - BOTTOM_PADDING).max(0.))
+        .min_scrolled_height(0.)
         .auto_shrink([false, false]);
     // 弹层和独立窗口的控件 ID 不同，切换时从同一个队列阅读位置继续。
     if saved.is_none_or(|(last_id, _)| last_id != id) {
@@ -74,6 +77,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn padding_is_outside_the_scrollbar_and_the_last_selectable_row() {
+        let size = egui::vec2(320., 240.);
+        for count in [2, 1000] {
+            let track: musicfs_player_core::Track = serde_json::from_value(serde_json::json!({
+                "id": "track", "title": "A", "artists": []
+            }))
+            .unwrap();
+            let snapshot = PlayerSnapshot {
+                queue: vec![track; count].into(),
+                ..Default::default()
+            };
+            let ctx = egui::Context::default();
+            ctx.style_mut(|s| s.animation_time = 0.);
+            let frame = |events, jump_to_end: bool| {
+                let mut command = None;
+                let mut offset = 0.;
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(ctx, |ui| {
+                                let id = ui.make_persistent_id(egui::Id::new("queue-tracks"));
+                                if jump_to_end {
+                                    let mut state =
+                                        egui::scroll_area::State::load(ctx, id).unwrap();
+                                    state.offset.y = ROW_HEIGHT * count as f32 * 2.;
+                                    state.store(ctx, id);
+                                }
+                                command = show(ui, &snapshot, &mut RowUi::default());
+                                offset = egui::scroll_area::State::load(ctx, id).unwrap().offset.y;
+                            });
+                    },
+                );
+                (command, offset)
+            };
+            let click = |pos| {
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    pressed,
+                    button: egui::PointerButton::Primary,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                frame(vec![egui::Event::PointerMoved(pos), button(true)], false);
+                frame(vec![button(false)], false)
+            };
+            frame(vec![], false);
+            let footer_y = size.y - BOTTOM_PADDING / 2.;
+            // 空白区域中的点击不能拖动滚动条，也不能选中末行。
+            assert_eq!(click(egui::pos2(size.x - 2., footer_y)).1, 0.);
+            let (_, offset) = frame(vec![], true);
+            let viewport_height = size.y - BOTTOM_PADDING;
+            let content_height = (ROW_HEIGHT + 1.) * count as f32 - 1.;
+            assert!((offset - (content_height - viewport_height).max(0.)).abs() < 1.);
+            frame(vec![], false);
+            let last_bottom = viewport_height.min(content_height);
+            let (selected, _) = click(egui::pos2(30., last_bottom - ROW_HEIGHT / 2.));
+            assert!(
+                matches!(selected, Some(PlayerCommand::Select { index }) if index == count - 1),
+                "The last row was not selected in a queue of {count}"
+            );
+            assert!(click(egui::pos2(30., footer_y)).0.is_none());
+        }
+    }
+
+    #[test]
     fn short_and_long_titles_keep_the_scrollbar_at_the_right_edge() {
         for title in ["A".to_owned(), "Long track title ".repeat(80)] {
             let track: musicfs_player_core::Track = serde_json::from_value(serde_json::json!({
@@ -102,7 +175,7 @@ mod tests {
                 let _ = ctx.run(input, |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let bounds = ui.available_rect_before_wrap();
-                        edge = bounds.right_bottom() - egui::vec2(2., 8.);
+                        edge = bounds.right_bottom() - egui::vec2(2., BOTTOM_PADDING + 4.);
                         show(ui, &snapshot, &mut RowUi::default());
                         assert!(ui.min_rect().right() <= bounds.right() + 0.5);
                         let id = ui.make_persistent_id(egui::Id::new("queue-tracks"));

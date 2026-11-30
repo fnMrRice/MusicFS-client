@@ -125,7 +125,8 @@ impl Attachment {
 #[derive(Default, Debug, PartialEq)]
 pub(super) struct QueueDock {
     attachment: Attachment,
-    dragging: bool,
+    drag_origin: Option<Rect>,
+    customized: bool,
     requested: Option<(Pos2, f32)>,
 }
 
@@ -134,9 +135,28 @@ impl QueueDock {
         Self::default()
     }
 
-    pub(super) fn begin_drag(&mut self) {
+    pub(super) fn begin_drag(&mut self, rect: Rect) {
+        self.drag_origin = Some(rect);
+        self.requested = None;
+    }
+
+    pub(super) fn finish_drag(&mut self, after: Rect) -> bool {
+        let Some(before) = self.drag_origin.take() else {
+            return false;
+        };
+        let changed = (after.min - before.min).abs().max_elem() > 1.
+            || (after.max - before.max).abs().max_elem() > 1.;
+        self.customized |= changed;
+        changed
+    }
+
+    pub(super) fn customized(&self) -> bool {
+        self.customized
+    }
+
+    pub(super) fn release(&mut self) {
         self.attachment = Attachment::Free;
-        self.dragging = true;
+        self.drag_origin = None;
         self.requested = None;
     }
 
@@ -159,11 +179,10 @@ impl QueueDock {
     }
 
     fn target(&mut self, host: HostGeometry, child: Rect, down: bool) -> Option<Pos2> {
-        if self.dragging {
-            if down {
-                return None;
-            }
-            self.dragging = false;
+        if self.drag_origin.is_some() && down {
+            return None;
+        }
+        if self.finish_drag(child) {
             self.attachment = Attachment::from_drop(host, child);
         }
         self.attachment.position(host, child.size())

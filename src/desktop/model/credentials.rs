@@ -15,6 +15,25 @@ mod tests;
 const PART: usize = 2000;
 const MAX_PARTS: usize = 8;
 const UNAVAILABLE: &str = "The system credential store is unavailable or locked.";
+const INVALID_ID: &str = "Invalid saved login identifier.";
+const INVALID_RECORD: &str = "Invalid saved login.";
+const MISSING: &str = "Saved login is unavailable. Sign in manually.";
+const WRONG_ENDPOINT: &str = "Saved login belongs to another server. Sign in manually.";
+const CHANGED_USER: &str = "The saved MusicFS account has changed. Sign in manually.";
+
+pub(crate) fn requires_new_token(error: &str) -> bool {
+    matches!(
+        error,
+        INVALID_ID
+            | INVALID_RECORD
+            | MISSING
+            | WRONG_ENDPOINT
+            | CHANGED_USER
+            | "The saved MusicFS server identity has changed. Sign in manually."
+            | "MusicFS authentication required (HTTP 401)."
+            | "Enter a valid MusicFS access token."
+    )
+}
 
 // 配置索引持久化后才保留新凭据；登录任务取消或写盘失败时清除未关联的项。
 pub(crate) struct NewLogin(Option<String>);
@@ -32,7 +51,7 @@ impl Drop for NewLogin {
 }
 
 fn entry(slot: &str, index: usize) -> Result<Entry, String> {
-    let id = Uuid::parse_str(slot).map_err(|_| "Invalid saved login identifier.")?;
+    let id = Uuid::parse_str(slot).map_err(|_| INVALID_ID)?;
     Entry::new(SERVICE, &format!("{id}.{index}")).map_err(|_| UNAVAILABLE.into())
 }
 
@@ -106,23 +125,29 @@ fn save(slot: &str, data: &[u8]) -> Result<(), String> {
     }
     result
 }
+fn read_entry(slot: &str, index: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+    entry(slot, index)?
+        .get_secret()
+        .map(Zeroizing::new)
+        .map_err(|e| match e {
+            Error::NoEntry => MISSING.into(),
+            _ => UNAVAILABLE.into(),
+        })
+}
 fn read(slot: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-    let first = Zeroizing::new(entry(slot, 0)?.get_secret().map_err(|e| match e {
-        Error::NoEntry => "Saved login is unavailable. Sign in manually.",
-        _ => UNAVAILABLE,
-    })?);
+    let first = read_entry(slot, 0)?;
     let Some((&count, part)) = first.split_first() else {
-        return Err("Invalid saved login.".into());
+        return Err(INVALID_RECORD.into());
     };
     if !(1..=MAX_PARTS).contains(&(count as usize)) || part.len() > PART {
-        return Err("Invalid saved login.".into());
+        return Err(INVALID_RECORD.into());
     }
     let mut bytes = Zeroizing::new(Vec::with_capacity(count as usize * PART));
     bytes.extend_from_slice(part);
     for i in 1..count as usize {
-        let next = Zeroizing::new(entry(slot, i)?.get_secret().map_err(|_| UNAVAILABLE)?);
+        let next = read_entry(slot, i)?;
         if next.len() > PART {
-            return Err("Invalid saved login.".into());
+            return Err(INVALID_RECORD.into());
         }
         bytes.extend_from_slice(&next);
     }
@@ -148,11 +173,11 @@ pub async fn forget(slot: String) -> Result<(), String> {
 pub async fn manual(
     endpoint: String,
     token: Zeroizing<String>,
-    remember: bool,
+    remember_password: bool,
 ) -> Result<Connection, String> {
     let server = ServerSession::login(&endpoint, &token).await?;
     let mut connection = Connection::from_session(server).await?;
-    if remember {
+    if remember_password {
         let info = connection.server.info.clone();
         let result = tokio::task::spawn_blocking(move || {
             let slot = Uuid::new_v4().to_string();
@@ -175,25 +200,29 @@ pub async fn manual(
     }
     Ok(connection)
 }
+// 自动登录与手动提交已记住的密码共用此路径，令牌只在身份校验时读取。
 pub async fn restore(slot: String, expected_endpoint: String) -> Result<Connection, String> {
     let key = slot.clone();
     let bytes = tokio::task::spawn_blocking(move || read(&key))
         .await
         .map_err(|_| UNAVAILABLE)??;
-    let text = std::str::from_utf8(&bytes).map_err(|_| "Invalid saved login.")?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| INVALID_RECORD)?;
     let mut fields = text.splitn(4, '\0');
     let (Some(endpoint), Some(instance), Some(user), Some(token)) =
         (fields.next(), fields.next(), fields.next(), fields.next())
     else {
-        return Err("Invalid saved login.".into());
+        return Err(INVALID_RECORD.into());
     };
-    if endpoint != expected_endpoint || instance.is_empty() || user.is_empty() {
-        return Err("Saved login belongs to another server. Sign in manually.".into());
+    if instance.is_empty() || user.is_empty() || token.is_empty() || token.contains('\0') {
+        return Err(INVALID_RECORD.into());
+    }
+    if endpoint != expected_endpoint {
+        return Err(WRONG_ENDPOINT.into());
     }
     let session = ServerSession::login_pinned(endpoint, token, Some(instance)).await?;
     if session.info.user_name != user {
         let _ = session.logout().await;
-        return Err("The saved MusicFS account has changed. Sign in manually.".into());
+        return Err(CHANGED_USER.into());
     }
     let mut connection = Connection::from_session(session).await?;
     connection.saved_login = Some(slot);

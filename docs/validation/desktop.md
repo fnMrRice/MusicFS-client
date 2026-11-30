@@ -105,7 +105,7 @@ cargo test --locked --workspace
 | 服务端基本往返 | 扫描可播放的 WAV。运行 `cargo test --locked -p musicfs-server-adapter --test session_and_stream isolated_server_round_trip -- --ignored`，测试将修改收藏并创建歌单。 |
 | 来源版本与曲目引用 | [两项服务端用例](../../src/server-adapter/tests/catalog_references.rs)分别使用两份不同的已扫描音频和一份可播放音频。每次使用全新的隔离实例，执行 `cargo test --locked -p musicfs-server-adapter --test catalog_references <测试名> -- --ignored`。 |
 | 多页歌单 | 运行 `cargo test --locked -p musicfs-desktop opens_playlist_from_second_page -- --ignored`，测试将创建 51 个歌单。 |
-| 保持登录 | 使用测试用系统用户和可用的凭据库，运行 `cargo test --locked -p musicfs-desktop isolated_remember_current_account_and_forget_on_logout -- --ignored`。测试使用独立的凭据命名空间并自行清理。 |
+| 记住密码与保持登录 | 使用测试账号运行 `cargo test --locked -p musicfs-desktop isolated_remember_password_and_stay_signed_in -- --ignored`，验证重启、手动提交已记住的密码、自动登录、退出后保留密码以及取消记住时清除凭据。Windows 上还可独立运行 `cargo test --locked -p musicfs-desktop windows_remembered_password_roundtrip -- --ignored`，验证原生凭据库的分段读写与持久化范围。两项测试均使用独立命名空间并清理测试记录。 |
 | 文件夹分页 | 按[夹具约定](../../tests/native/folders.rs)在根 `local` 下扫描 104 份不同的 WAV，并设置 `MUSICFS_TEST_FOLDERS=isolated`。运行 `cargo test --locked -p musicfs-desktop isolated_folder_paging_and_fixed_source_playback -- --ignored`。 |
 | 音乐源与专辑 | 分别准备[本地目录夹具](../../tests/native/settings_sources.rs)或[专辑夹具](../../tests/native/album_merge.rs)，并设置对应的 `MUSICFS_TEST_SOURCES=isolated` 或 `MUSICFS_TEST_ALBUM_MERGE=isolated`。用 `cargo test --locked -p musicfs-desktop <测试名> -- --ignored` 运行 `isolated_sources_directory_scan_and_watch_round_trip` 或 `isolated_album_track_merge_round_trip`。 |
 

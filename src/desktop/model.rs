@@ -26,6 +26,8 @@ pub struct Preferences {
     pub audio: audio::AudioPreferences,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_login: Option<String>,
+    // 旧版已保存的登录默认允许自动连接；仅记住密码时才需要手动提交。
+    pub password_only: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     forgotten_logins: Vec<String>,
 }
@@ -41,6 +43,7 @@ impl Default for Preferences {
             playback_mode: PlaybackMode::default(),
             audio: Default::default(),
             saved_login: None,
+            password_only: false,
             forgotten_logins: vec![],
         }
     }
@@ -58,6 +61,16 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_saved_logins_still_reconnect_and_password_only_survives_restart() {
+        let mut prefs = Preferences::decode(br#"{"saved_login":"old-slot"}"#).unwrap();
+        assert!(!prefs.password_only);
+        prefs.password_only = true;
+        let reloaded = Preferences::decode(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+        assert_eq!(reloaded.saved_login.as_deref(), Some("old-slot"));
+        assert!(reloaded.password_only);
+    }
 
     #[test]
     fn playback_mode_defaults_to_sequence_and_survives_restart() {
@@ -105,7 +118,7 @@ pub struct DesktopState {
     pub error: Option<String>,
     pub prefs: Preferences,
     settings_file: Option<PathBuf>,
-    transition: Option<Task<Option<Connection>>>,
+    transition: Option<Task<Option<(Connection, bool)>>>,
     cleanup: Option<Task<Vec<String>>>,
     initial_restore: bool,
     cleanup_due: bool,
@@ -168,35 +181,63 @@ impl DesktopState {
         save().map_err(|error| format!("Could not save desktop preferences: {error}"))
     }
 
-    pub fn connect(&mut self, endpoint: String, token: String, remember: bool, ctx: &Context) {
+    pub fn connect(
+        &mut self,
+        endpoint: String,
+        token: String,
+        remember_password: bool,
+        stay_signed_in: bool,
+        ctx: &Context,
+    ) {
+        self.start_login(
+            ctx,
+            stay_signed_in,
+            credentials::manual(
+                endpoint,
+                zeroize::Zeroizing::new(token),
+                remember_password || stay_signed_in,
+            ),
+        );
+    }
+
+    fn start_login(
+        &mut self,
+        ctx: &Context,
+        stay_signed_in: bool,
+        login: impl std::future::Future<Output = Result<Connection, String>> + Send + 'static,
+    ) {
         if self.busy || self.connection.is_some() {
             return;
         }
         self.busy = true;
         self.error = None;
         self.transition = Some(Task::spawn(&self.runtime, ctx, async move {
-            credentials::manual(endpoint, zeroize::Zeroizing::new(token), remember)
-                .await
-                .map(Some)
+            Ok(Some((login.await?, stay_signed_in)))
         }));
     }
 
-    pub fn restore(&mut self, ctx: &Context) {
-        if self.busy || self.connection.is_some() {
-            return;
-        }
+    pub fn connect_saved(&mut self, endpoint: String, stay_signed_in: bool, ctx: &Context) {
         let Some(slot) = self.prefs.saved_login.clone() else {
             return;
         };
-        let endpoint = self.prefs.endpoint.clone();
-        self.busy = true;
-        self.error = None;
-        self.transition = Some(Task::spawn(&self.runtime, ctx, async move {
-            credentials::restore(slot, endpoint).await.map(Some)
-        }));
+        self.start_login(ctx, stay_signed_in, credentials::restore(slot, endpoint));
+    }
+
+    fn restore(&mut self, ctx: &Context) {
+        if !self.prefs.password_only {
+            self.connect_saved(self.prefs.endpoint.clone(), true, ctx);
+        }
+    }
+
+    pub fn stop_auto_login(&mut self) {
+        if self.prefs.saved_login.is_some() && !self.prefs.password_only {
+            self.prefs.password_only = true;
+            self.save_preferences();
+        }
     }
     pub fn forget(&mut self) {
         if let Some(slot) = self.prefs.saved_login.take() {
+            self.prefs.password_only = false;
             self.prefs.forgotten_logins.push(slot);
             self.cleanup_due = true;
             self.save_preferences();
@@ -239,8 +280,7 @@ impl DesktopState {
         };
         self.busy = true;
         self.error = None;
-        self.forget();
-        self.clean_forgotten(ctx);
+        self.stop_auto_login();
         self.transition = Some(Task::spawn(&self.runtime, ctx, async move {
             connection.close().await.map(|()| None)
         }));
@@ -275,15 +315,15 @@ impl DesktopState {
             self.busy = false;
             match result {
                 Ok(connection) => {
-                    if let Some(active) = connection {
-                        self.accept(active);
+                    if let Some((active, stay_signed_in)) = connection {
+                        self.accept(active, stay_signed_in);
                     }
                 }
                 Err(error) => self.error = Some(error),
             }
         }
     }
-    fn accept(&mut self, mut active: Connection) {
+    fn accept(&mut self, mut active: Connection, stay_signed_in: bool) {
         self.error = active.login_notice.take();
         if let Err(error) =
             self.prefs
@@ -292,26 +332,33 @@ impl DesktopState {
         {
             self.error = Some(error);
         }
-        if self.prefs.saved_login != active.saved_login {
-            if let Some(old) = self.prefs.saved_login.take() {
-                self.prefs.forgotten_logins.push(old);
-                self.cleanup_due = true;
-            }
-            self.prefs.saved_login = active.saved_login.clone();
+        let old_slot = std::mem::replace(&mut self.prefs.saved_login, active.saved_login.clone());
+        let old_password_only = self.prefs.password_only;
+        self.prefs.password_only = active.saved_login.is_some() && !stay_signed_in;
+        let old_endpoint = std::mem::replace(
+            &mut self.prefs.endpoint,
+            active.server.info.endpoint.clone(),
+        );
+        let previous_pending = self.prefs.forgotten_logins.len();
+        if old_slot != active.saved_login {
+            self.prefs.forgotten_logins.extend(old_slot.iter().cloned());
         }
-        self.prefs.endpoint.clone_from(&active.server.info.endpoint);
         match self.persist_preferences() {
             Ok(()) => {
+                self.cleanup_due |= self.prefs.forgotten_logins.len() != previous_pending;
                 if let Some(guard) = active.new_login.take() {
                     guard.commit();
                 }
             }
             Err(error) => {
                 self.error = Some(error);
-                if active.new_login.take().is_some() {
-                    self.prefs.saved_login = None;
-                    active.saved_login = None;
-                }
+                // 偏好仍指向旧凭据，保留它并让守卫回收尚未登记的新记录。
+                self.prefs.forgotten_logins.truncate(previous_pending);
+                self.prefs.saved_login = old_slot;
+                self.prefs.password_only = old_password_only;
+                self.prefs.endpoint = old_endpoint;
+                active.new_login.take();
+                active.saved_login = None;
             }
         }
         self.connection = Some(active);
@@ -319,10 +366,10 @@ impl DesktopState {
 
     pub fn shutdown(&mut self) {
         if let Some(task) = self.transition.take() {
-            if let Ok(Some(Some(connection))) = self.runtime.block_on(async {
+            if let Ok(Some(Some((connection, stay_signed_in)))) = self.runtime.block_on(async {
                 tokio::time::timeout(Duration::from_secs(4), task.finish()).await
             }) {
-                self.accept(connection);
+                self.accept(connection, stay_signed_in);
             }
         }
         if let Some(cleanup) = self.cleanup.take() {

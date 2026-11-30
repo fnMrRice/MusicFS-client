@@ -1,6 +1,6 @@
 use super::*;
 use egui::{
-    accesskit::{Node, Role, TreeUpdate},
+    accesskit::{Action, ActionRequest, Node, NodeId, Role, Toggled, TreeUpdate},
     Event, FullOutput, Modifiers, PointerButton, Pos2, Rect,
 };
 
@@ -20,23 +20,21 @@ fn frame(
     )
 }
 
-fn field<'a>(tree: &'a TreeUpdate, role: Role, label: &str) -> &'a Node {
+fn field<'a>(tree: &'a TreeUpdate, role: Role, label: &str) -> &'a (NodeId, Node) {
     let label_id = tree
         .nodes
         .iter()
         .find(|(_, node)| node.role() == Role::Label && node.value() == Some(tr(label)))
         .unwrap_or_else(|| panic!("Missing label: {label}"))
         .0;
-    &tree
-        .nodes
+    tree.nodes
         .iter()
         .find(|(_, node)| node.role() == role && node.labelled_by().contains(&label_id))
         .unwrap_or_else(|| panic!("Missing field: {label}"))
-        .1
 }
 
 #[test]
-fn login_fields_accept_clicks_in_the_padding_and_keep_saved_login_actions_visible() {
+fn login_fields_accept_clicks_in_the_padding_and_show_only_current_actions() {
     let ctx = egui::Context::default();
     crate::fonts::install(&ctx);
     style::apply(&ctx, "dark", "miku");
@@ -45,32 +43,40 @@ fn login_fields_accept_clicks_in_the_padding_and_keep_saved_login_actions_visibl
     let mut state = DesktopState::at_settings(runtime.handle().clone(), None);
     state.prefs.saved_login = Some("fixture".into());
     state.error = Some("The saved MusicFS server identity has changed. Sign in manually.".into());
-    let mut login = Login {
-        endpoint: state.prefs.endpoint.clone(),
-        ..Default::default()
-    };
+    let mut login = Login::new(&state.prefs);
     frame(&ctx, &mut login, &mut state, vec![]);
     let output = frame(&ctx, &mut login, &mut state, vec![]);
     let tree = output.platform_output.accesskit_update.unwrap();
     let endpoint = field(&tree, Role::TextInput, "服务器地址")
+        .1
         .bounds()
         .unwrap();
     let token = field(&tree, Role::PasswordInput, "管理员登录令牌")
+        .1
         .bounds()
         .unwrap();
     assert!(endpoint.height() >= 40. && token.height() >= 40.);
     assert!(endpoint.y1 < token.y0);
     assert!((endpoint.x0 - token.x0).abs() <= 1. && (endpoint.x1 - token.x1).abs() <= 1.);
-    for label in ["重试已保存的登录", "忘记已保存的登录", "语言"] {
+    for label in [
+        "连接音乐库",
+        "使用服务器地址和管理员提供的令牌登录 MusicFS。",
+        "重试已保存的登录",
+        "忘记已保存的登录",
+    ] {
         assert!(
-            output.shapes.iter().any(|clipped| {
-                matches!(&clipped.shape, egui::Shape::Text(text)
-                if text.galley.text() == tr(label)
-                    && clipped.clip_rect.contains_rect(text.visual_bounding_rect()))
-            }),
-            "Clipped or missing control: {label}"
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label().or(node.value()) == Some(tr(label))),
+            "Unexpected login content: {label}"
         );
     }
+    assert!(output.shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Text(text)
+            if text.galley.text() == tr("语言")
+                && clipped.clip_rect.contains_rect(text.visual_bounding_rect()))
+    }));
 
     let pos = egui::pos2(token.x1 as f32 - 4., token.y0 as f32 + 5.);
     let click = |pressed| Event::PointerButton {
@@ -95,7 +101,137 @@ fn login_fields_accept_clicks_in_the_padding_and_keep_saved_login_actions_visibl
     let tree = output.platform_output.accesskit_update.unwrap();
     assert_eq!(login.token, "test");
     assert_eq!(
-        field(&tree, Role::PasswordInput, "管理员登录令牌").value(),
+        field(&tree, Role::PasswordInput, "管理员登录令牌")
+            .1
+            .value(),
         Some("••••")
     );
+}
+
+fn control<'a>(tree: &'a TreeUpdate, role: Role, label: &str) -> &'a (NodeId, Node) {
+    tree.nodes
+        .iter()
+        .find(|(_, node)| node.role() == role && node.label() == Some(tr(label)))
+        .unwrap_or_else(|| panic!("Missing control: {label}"))
+}
+
+fn action(target: NodeId, action: Action) -> Vec<Event> {
+    vec![Event::AccessKitActionRequest(ActionRequest {
+        target,
+        action,
+        data: None,
+    })]
+}
+
+#[test]
+fn staying_signed_in_requires_remembering_the_password() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut state = DesktopState::at_settings(runtime.handle().clone(), None);
+    let mut login = Login::new(&state.prefs);
+    let mut draw = |events| {
+        frame(&ctx, &mut login, &mut state, events)
+            .platform_output
+            .accesskit_update
+            .unwrap()
+    };
+    let remember = "记住密码";
+    let stay = "在此设备上保持登录";
+    draw(vec![]);
+    let mut tree = draw(vec![]);
+    assert_eq!(
+        control(&tree, Role::CheckBox, remember).1.toggled(),
+        Some(Toggled::False)
+    );
+    assert_eq!(
+        control(&tree, Role::CheckBox, stay).1.toggled(),
+        Some(Toggled::False)
+    );
+    for (label, expected_remember, expected_stay) in [
+        (stay, Toggled::True, Toggled::True),
+        (stay, Toggled::True, Toggled::False),
+        (stay, Toggled::True, Toggled::True),
+        (remember, Toggled::False, Toggled::False),
+        (remember, Toggled::True, Toggled::False),
+    ] {
+        draw(action(
+            control(&tree, Role::CheckBox, label).0,
+            Action::Click,
+        ));
+        tree = draw(vec![]);
+        assert_eq!(
+            control(&tree, Role::CheckBox, remember).1.toggled(),
+            Some(expected_remember)
+        );
+        assert_eq!(
+            control(&tree, Role::CheckBox, stay).1.toggled(),
+            Some(expected_stay)
+        );
+    }
+}
+
+#[test]
+fn editing_the_server_address_requires_a_new_password() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut state = DesktopState::at_settings(runtime.handle().clone(), None);
+    state.prefs.saved_login = Some("fixture".into());
+    state.prefs.password_only = true;
+    let saved_endpoint = state.prefs.endpoint.clone();
+    let mut login = Login::new(&state.prefs);
+    let mut draw = |events| {
+        frame(&ctx, &mut login, &mut state, events)
+            .platform_output
+            .accesskit_update
+            .unwrap()
+    };
+    draw(vec![]);
+    let tree = draw(vec![]);
+    assert_eq!(
+        control(&tree, Role::CheckBox, "记住密码").1.toggled(),
+        Some(Toggled::True)
+    );
+    assert_eq!(
+        control(&tree, Role::CheckBox, "在此设备上保持登录")
+            .1
+            .toggled(),
+        Some(Toggled::False)
+    );
+    assert!(!control(&tree, Role::Button, "连接并登录").1.is_disabled());
+    assert_eq!(
+        field(&tree, Role::PasswordInput, "管理员登录令牌")
+            .1
+            .value(),
+        Some("")
+    );
+
+    draw(action(
+        field(&tree, Role::TextInput, "服务器地址").0,
+        Action::Focus,
+    ));
+    for endpoint in ["https://other.invalid", &saved_endpoint] {
+        let tree = draw(vec![
+            Event::Key {
+                key: egui::Key::A,
+                pressed: true,
+                repeat: false,
+                physical_key: None,
+                modifiers: Modifiers::COMMAND,
+            },
+            Event::Paste(endpoint.into()),
+        ]);
+        assert_eq!(
+            field(&tree, Role::TextInput, "服务器地址").1.value(),
+            Some(endpoint)
+        );
+        assert_eq!(
+            field(&tree, Role::PasswordInput, "管理员登录令牌")
+                .1
+                .value(),
+            Some("")
+        );
+        assert!(control(&tree, Role::Button, "连接并登录").1.is_disabled());
+    }
 }

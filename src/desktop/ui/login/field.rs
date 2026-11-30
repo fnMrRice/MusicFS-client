@@ -7,14 +7,22 @@ use eframe::egui::{
 #[derive(Clone, Copy)]
 pub(super) enum Field {
     Endpoint,
-    Token,
+    Token { saved: bool },
 }
 
 impl Field {
     pub(super) fn show(self, ui: &mut Ui, value: &mut String, enabled: bool) -> Response {
         let (id, label, hint) = match self {
             Self::Endpoint => ("login-endpoint", tr("服务器地址"), "http://127.0.0.1:8080"),
-            Self::Token => ("login-token", tr("管理员登录令牌"), tr("输入登录令牌")),
+            Self::Token { saved } => (
+                "login-token",
+                tr("管理员登录令牌"),
+                if saved {
+                    "••••••••"
+                } else {
+                    tr("输入登录令牌")
+                },
+            ),
         };
         let label = ui.label(RichText::new(label).font(style::bold(ui, 13.)));
         ui.add_enabled_ui(enabled, |ui| {
@@ -37,7 +45,7 @@ impl Field {
                 .add(
                     egui::TextEdit::singleline(value)
                         .id_salt(id)
-                        .password(matches!(self, Self::Token))
+                        .password(matches!(self, Self::Token { .. }))
                         .hint_text(RichText::new(hint).color(muted))
                         .margin(margin)
                         .min_size(vec2(0., 44.))
@@ -57,7 +65,7 @@ impl Field {
                     Rect::from_center_size(center, vec2(18., 18.)),
                     ink,
                 ),
-                Self::Token => {
+                Self::Token { .. } => {
                     let stroke = Stroke::new(1.5_f32, ink);
                     let shackle = Rect::from_center_size(center - vec2(0., 3.), vec2(9., 10.));
                     let body = Rect::from_center_size(center + vec2(0., 3.), vec2(15., 11.));

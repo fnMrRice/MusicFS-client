@@ -70,12 +70,11 @@ pub(crate) fn page_end_visible(ui: &mut egui::Ui) -> bool {
 
 #[derive(Default)]
 pub struct DesktopUi {
-    login: login::Login,
+    login: Option<login::Login>,
     activity: Option<musicfs_server_adapter::activity::ActivityStream>,
     signed: Option<SignedUi>,
     theme: String,
     accent: String,
-    initialized: bool,
 }
 
 #[derive(Default)]
@@ -123,14 +122,6 @@ impl DesktopUi {
 
     pub fn show(&mut self, ctx: &egui::Context, state: &mut DesktopState) {
         crate::i18n::apply(&state.prefs.language);
-        if !self.initialized {
-            self.login.endpoint = if state.prefs.endpoint.is_empty() {
-                "http://127.0.0.1:8080".into()
-            } else {
-                state.prefs.endpoint.clone()
-            };
-            self.initialized = true;
-        }
         if self.theme != state.prefs.theme
             || self.accent != state.prefs.accent
             || self.theme.is_empty()
@@ -142,9 +133,12 @@ impl DesktopUi {
         let Some(connection) = &state.connection else {
             self.signed = None;
             self.activity = None;
-            self.login.show(ctx, state);
+            self.login
+                .get_or_insert_with(|| login::Login::new(&state.prefs))
+                .show(ctx, state);
             return;
         };
+        self.login = None;
         let ui = self.signed.get_or_insert_with(SignedUi::default);
         let svc = Services {
             runtime: &state.runtime,
@@ -353,7 +347,10 @@ impl SignedUi {
                     });
                 }
                 if let Some(error) = error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        crate::i18n::known_login_error(error).unwrap_or_else(|| error.into()),
+                    );
                 }
                 if self.screen == Screen::Settings {
                     self.settings.show(ui, svc, prefs, busy, &mut action);

@@ -8,7 +8,10 @@ MusicFS Desktop connects to a running MusicFS Server. The interface, server conn
 
 ## Getting started
 
-1. Start an existing MusicFS Server. Open the desktop app and sign in with the server URL and the token supplied by your administrator. The local default is `http://127.0.0.1:8080`. Use HTTPS for remote servers. Select **Stay signed in on this device** to store the credential in the operating system's credential store and reconnect to the same server on restart. Signing out removes the saved login. [Sign-in window](screenshots/windows-remember-login.png)
+1. Start an existing MusicFS Server. Open the desktop app and sign in with the server URL and the token supplied by your administrator. The local default is `http://127.0.0.1:8080`. Use HTTPS for remote servers. [Sign-in window](screenshots/windows-remember-login.png)
+
+   By default, your first sign-in lasts for the current session. Select **Remember password** to save the token in your operating system’s credential store (Credential Manager on Windows). Next time, select **Connect and sign in** to use the saved token. To sign in automatically on startup, select **Stay signed in on this device**. This also selects **Remember password**. Signing out turns off automatic sign-in and keeps the token for manual sign-in. To remove the token from this device, clear **Remember password** on the sign-in screen for that server.
+
 2. If your library is empty, an administrator can open **Settings → Music sources**, add a directory from the server's allowed locations and follow the scan. When connected remotely, the directory picker shows paths on the server.
 3. Open the track list to search across all sources. Switch to artists, albums, genres or folders to browse by source. Double-click a track to play. The bottom bar includes the queue, mini player and desktop lyrics. Drag the progress indicator to seek on supported byte-range streams.
 
@@ -34,7 +37,7 @@ cargo test --locked --workspace
 
 Windows builds require MSVC and the Windows SDK. On Windows x64, run `./scripts/package-windows.ps1` with NSIS installed to create the per-user installer under `target/release/`. The installer includes the required Visual C++ runtime. Running the standalone executable requires the x64 Visual C++ runtime on the system.
 
-Linux builds require the system windowing, OpenGL, ALSA and D-Bus development libraries and pkg-config. Install a CJK font to display East Asian text. Remembering a login requires a working Secret Service.
+Linux builds require the system windowing, OpenGL, ALSA and D-Bus development libraries and pkg-config. Install a CJK font to display East Asian text. The **Remember password** option requires a working Secret Service.
 
 ## Design documents
 

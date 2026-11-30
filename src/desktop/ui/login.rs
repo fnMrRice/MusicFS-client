@@ -1,6 +1,6 @@
 use super::style;
-use crate::i18n::tr;
-use crate::model::DesktopState;
+use crate::i18n::{login_error, tr};
+use crate::model::{credentials, DesktopState, Preferences};
 use eframe::egui::{self, Align, Layout, RichText, Ui, Vec2};
 
 mod field;
@@ -9,13 +9,30 @@ mod tests;
 
 #[derive(Default)]
 pub struct Login {
-    pub endpoint: String,
+    endpoint: String,
     token: String,
-    remember: bool,
+    remember_password: bool,
+    stay_signed_in: bool,
+    use_saved: bool,
     form_height: f32,
 }
 
 impl Login {
+    pub fn new(prefs: &Preferences) -> Self {
+        let saved = prefs.saved_login.is_some();
+        Self {
+            endpoint: if prefs.endpoint.is_empty() {
+                "http://127.0.0.1:8080".into()
+            } else {
+                prefs.endpoint.clone()
+            },
+            remember_password: saved,
+            stay_signed_in: saved && !prefs.password_only,
+            use_saved: saved,
+            ..Default::default()
+        }
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, state: &mut DesktopState) {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(style::background(ctx.style().visuals.dark_mode)))
@@ -70,15 +87,31 @@ impl Login {
         let dark = ui.visuals().dark_mode;
         style::note(ui);
         ui.add_space(18.);
-        ui.heading(tr("连接音乐库"));
-        ui.label(
-            RichText::new(tr("使用服务器地址和管理员提供的令牌登录 MusicFS。"))
-                .color(style::muted(dark)),
-        );
-        ui.add_space(12.);
-        field::Field::Endpoint.show(ui, &mut self.endpoint, !state.busy);
+        let address = field::Field::Endpoint.show(ui, &mut self.endpoint, !state.busy);
+        if address.changed()
+            || state
+                .error
+                .as_deref()
+                .is_some_and(credentials::requires_new_token)
+        {
+            self.use_saved = false;
+        }
+        let same_server =
+            self.endpoint == state.prefs.endpoint && state.prefs.saved_login.is_some();
         ui.add_space(6.);
-        let password = field::Field::Token.show(ui, &mut self.token, !state.busy);
+        // 仅绘制已保存密码的提示。实际令牌只由凭据库读取并向绑定的服务实例提交。
+        let password = field::Field::Token {
+            saved: self.use_saved && same_server,
+        }
+        .show(ui, &mut self.token, !state.busy);
+        if password.changed()
+            || (password.has_focus()
+                && ui.input(|i| {
+                    i.key_pressed(egui::Key::Backspace) || i.key_pressed(egui::Key::Delete)
+                }))
+        {
+            self.use_saved = false;
+        }
         if let Some(error) = &state.error {
             let ink = if dark {
                 egui::Color32::from_rgb(248, 159, 166)
@@ -91,14 +124,34 @@ impl Login {
                 .inner_margin(egui::Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    ui.label(RichText::new(error).size(13.).color(ink));
+                    ui.label(RichText::new(login_error(error)).size(13.).color(ink));
                 });
         }
         ui.add_enabled_ui(!state.busy, |ui| {
-            style::checkbox(ui, &mut self.remember, tr("在此设备上保持登录"));
+            ui.horizontal_wrapped(|ui| {
+                style::checkbox_style(ui);
+                if style::checkbox(ui, &mut self.remember_password, tr("记住密码")).changed()
+                    && !self.remember_password
+                {
+                    self.stay_signed_in = false;
+                    self.use_saved = false;
+                    if same_server {
+                        state.forget();
+                    }
+                }
+                if style::checkbox(ui, &mut self.stay_signed_in, tr("在此设备上保持登录")).changed()
+                {
+                    self.remember_password |= self.stay_signed_in;
+                    if same_server && !self.stay_signed_in {
+                        state.stop_auto_login();
+                    }
+                }
+            });
         });
-        let enabled =
-            !state.busy && !self.endpoint.trim().is_empty() && !self.token.trim().is_empty();
+        let saved = self.use_saved && same_server;
+        let enabled = !state.busy
+            && !self.endpoint.trim().is_empty()
+            && (saved || !self.token.trim().is_empty());
         let enter = password.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let label = tr(if state.busy {
             "正在连接…"
@@ -109,24 +162,19 @@ impl Login {
             style::primary_sized(ui, label, enabled, Vec2::new(ui.available_width(), 44.))
         });
         if submit.inner.clicked() || (enabled && enter) {
-            let token = std::mem::take(&mut self.token);
-            state.connect(
-                self.endpoint.trim().to_owned(),
-                token,
-                self.remember,
-                ui.ctx(),
-            );
-            self.remember = false;
-        }
-        if !state.busy && state.prefs.saved_login.is_some() {
-            ui.horizontal_wrapped(|ui| {
-                if style::button(ui, tr("重试已保存的登录")).clicked() {
-                    state.restore(ui.ctx());
-                }
-                if style::button(ui, tr("忘记已保存的登录")).clicked() {
-                    state.forget();
-                }
-            });
+            let endpoint = self.endpoint.trim().to_owned();
+            if saved {
+                state.connect_saved(endpoint, self.stay_signed_in, ui.ctx());
+            } else {
+                egui::text_edit::TextEditState::default().store(ui.ctx(), password.id);
+                state.connect(
+                    endpoint,
+                    std::mem::take(&mut self.token),
+                    self.remember_password,
+                    self.stay_signed_in,
+                    ui.ctx(),
+                );
+            }
         }
         ui.add_space(8.);
         if let Some(language) = super::settings::language_menu(ui, &state.prefs.language) {

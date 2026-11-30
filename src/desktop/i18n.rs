@@ -4,6 +4,10 @@ use std::sync::{
     OnceLock,
 };
 
+#[path = "i18n/login.rs"]
+mod login;
+pub use login::{known_login_error, login_error};
+
 const TAGS: [&str; 4] = ["zh-CN", "en", "zh-TW", "ja"];
 static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
@@ -68,6 +72,7 @@ fn messages() -> &'static Catalog {
             .expect("Invalid shell language catalog");
         data.extend(shell);
         for source in [
+            include_str!("login_translations.json"),
             include_str!("work_translations.json"),
             include_str!("search_translations.json"),
             include_str!("playlist_translations.json"),
@@ -82,7 +87,10 @@ fn messages() -> &'static Catalog {
 }
 
 pub fn tr(key: &str) -> &str {
-    let current = CURRENT.load(Ordering::Relaxed);
+    translate(key, CURRENT.load(Ordering::Relaxed))
+}
+
+fn translate(key: &str, current: usize) -> &str {
     if current == 0 {
         return key;
     }

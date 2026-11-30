@@ -8,7 +8,10 @@ MusicFS 桌面播放器连接已有的 MusicFS Server。窗口、界面、服务
 
 ## 使用
 
-1. 启动已有的 MusicFS Server。在桌面端输入服务端地址和管理员提供的登录令牌。本机默认地址为 `http://127.0.0.1:8080`，远程连接使用 HTTPS。首次登录默认只在本次会话有效；勾选「在此设备上保持登录」后，客户端将登录凭据保存到系统凭据库，重启时自动连接原实例。退出登录会清除已保存的登录。[登录窗口](docs/screenshots/windows-remember-login.png)
+1. 启动已有的 MusicFS Server。在桌面端输入服务端地址和管理员提供的登录令牌。本机默认地址为 `http://127.0.0.1:8080`，远程连接使用 HTTPS。[登录窗口](docs/screenshots/windows-remember-login.png)
+
+   首次登录默认只在本次会话有效。勾选「记住密码」会将令牌保存到系统凭据库（Windows 使用凭据管理器）。下次打开客户端时，点击「连接并登录」即可使用已保存的令牌。若希望启动时自动登录，勾选「在此设备上保持登录」即可同时启用这两项。退出登录会关闭自动登录，已记住的令牌仍可用于下次手动登录。要从这台设备删除令牌，请在原服务器的登录界面取消勾选「记住密码」。
+
 2. 已有曲库可以直接播放。要导入音乐，请用管理员账号打开「设置 → 音乐源」，从服务端允许访问的目录中添加音乐目录，查看扫描进度和曲目统计。远程连接时选择的是服务端上的目录。
 3. 在「作品库 → 曲目列表」的「全部曲目」中搜索所有来源的曲目。切换到歌手、专辑、流派或文件夹时，可以按来源筛选。双击曲目开始播放。底部播放栏可切歌、调节音量、打开队列、迷你播放器和桌面歌词。支持字节范围定位的音频可以拖动进度条。
 
@@ -35,7 +38,7 @@ Windows 下，将鼠标停在任务栏的 MusicFS 图标上，可在窗口预览
 
 ## 从源码运行
 
-安装 Rust（rustup 将读取 [rust-toolchain.toml](rust-toolchain.toml)）。Windows 构建使用 Visual Studio 的 MSVC 工具链和 Windows SDK。Linux 需要 X11/Wayland、OpenGL、ALSA 和 D-Bus 开发库、pkg-config 及 CJK 字体；保存登录还需要可用的 Secret Service。
+安装 Rust（rustup 将读取 [rust-toolchain.toml](rust-toolchain.toml)）。Windows 构建使用 Visual Studio 的 MSVC 工具链和 Windows SDK。Linux 需要 X11/Wayland、OpenGL、ALSA 和 D-Bus 开发库、pkg-config 及 CJK 字体。启用「记住密码」需要可用的 Secret Service。
 
 ```sh
 cargo run --locked --release -p musicfs-desktop

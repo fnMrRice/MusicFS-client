@@ -3,6 +3,7 @@ mod catalog;
 mod control;
 mod covers;
 pub mod folders;
+mod image_response;
 pub mod lyrics;
 pub mod online_playlists;
 mod online_track;

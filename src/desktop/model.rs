@@ -125,16 +125,19 @@ pub struct DesktopState {
     expiry_check: Instant,
 }
 
+pub(crate) fn config_dir() -> Option<PathBuf> {
+    std::env::var_os("MUSICFS_DESKTOP_CONFIG_DIR")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            ProjectDirs::from("io.github", "MusicFS", "MusicFS Desktop")
+                .map(|d| d.config_dir().to_owned())
+        })
+}
+
 impl DesktopState {
     pub fn new(runtime: Handle) -> Self {
-        let settings_file = std::env::var_os("MUSICFS_DESKTOP_CONFIG_DIR")
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                ProjectDirs::from("io.github", "MusicFS", "MusicFS Desktop")
-                    .map(|d| d.config_dir().to_owned())
-            })
-            .map(|dir| dir.join("preferences.json"));
+        let settings_file = config_dir().map(|dir| dir.join("preferences.json"));
         Self::at_settings(runtime, settings_file)
     }
     pub(crate) fn at_settings(runtime: Handle, settings_file: Option<PathBuf>) -> Self {

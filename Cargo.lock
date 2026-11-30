@@ -2650,6 +2650,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "mime"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2740,6 +2746,7 @@ dependencies = [
  "image",
  "keyring",
  "ksni",
+ "log",
  "mpris-server",
  "musicfs-player-core",
  "musicfs-server-adapter",
@@ -2778,6 +2785,9 @@ version = "0.53.0"
 dependencies = [
  "bytes",
  "futures-util",
+ "image",
+ "log",
+ "mime",
  "reqwest",
  "serde",
  "serde_json",

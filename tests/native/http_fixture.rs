@@ -53,7 +53,12 @@ pub(super) async fn session_with_response(
                 || respond(&method, &url),
                 |value| ("200 OK", "application/json", value.to_string().into_bytes()),
             );
-            let response = format!("HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nSet-Cookie: musicfs_access=test; Path=/api/v1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let content_type = if mime.is_empty() {
+                String::new()
+            } else {
+                format!("Content-Type: {mime}\r\n")
+            };
+            let response = format!("HTTP/1.1 {status}\r\n{content_type}Set-Cookie: musicfs_access=test; Path=/api/v1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             reader
                 .get_mut()
                 .write_all(response.as_bytes())

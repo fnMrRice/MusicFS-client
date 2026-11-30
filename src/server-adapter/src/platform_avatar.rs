@@ -1,4 +1,4 @@
-use crate::{limited, Result, ServerSession};
+use crate::{image_response::read_image, Result, ServerSession};
 use reqwest::Url;
 
 // 与网易云插件的头像验证保持一致。外部图片使用独立客户端，绝不携带 MusicFS 会话。
@@ -35,7 +35,7 @@ impl ServerSession {
         if !reply.status().is_success() {
             return Err("Platform avatar is unavailable.".into());
         }
-        let bytes = limited(reply, 2 * 1024 * 1024).await?;
+        let bytes = read_image(reply, 2 * 1024 * 1024, "avatar").await?;
         self.ensure_active()?;
         Ok(bytes)
     }

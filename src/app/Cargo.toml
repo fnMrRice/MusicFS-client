@@ -19,7 +19,8 @@ sys-locale = "0.3"
 url = "2"
 eframe = { version = "=0.31.1", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
 directories = "6"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+image.workspace = true
+log = { version = "0.4", features = ["std"] }
 musicfs-player-core = { path = "../player-core" }
 musicfs-server-adapter = { path = "../server-adapter" }
 serde = { version = "1", features = ["derive"] }

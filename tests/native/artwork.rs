@@ -2,19 +2,75 @@ use super::*;
 use tokio::{runtime::Builder, sync::oneshot};
 
 #[tokio::test]
-async fn decodes_playlist_cover_with_the_netease_jpeg_content_type() {
+async fn decodes_playlist_cover_with_common_incorrect_or_missing_content_type() {
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
         .encode_image(&image::GrayImage::from_pixel(160, 80, image::Luma([72])))
         .unwrap();
+    let mut bmp = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(160, 80)
+        .write_to(&mut bmp, image::ImageFormat::Bmp)
+        .unwrap();
     let session = crate::ui::http_fixture::session_with_response(move |method, url| {
         assert_eq!(method, "GET");
-        assert_eq!(url.path(), "/api/v1/media/cover");
-        ("200 OK", "image/jpg", jpeg.clone())
+        let mime = match url.path() {
+            "/api/v1/media/netease" => "image/jpg",
+            "/api/v1/media/mislabeled" => "image/png",
+            "/api/v1/media/vendor" => "image/x-cover",
+            "/api/v1/media/binary" => "application/octet-stream",
+            "/api/v1/media/text" => "text/html",
+            "/api/v1/media/missing" => "",
+            "/api/v1/media/vendor-bmp" => {
+                return ("200 OK", "image/x-cover", bmp.get_ref().clone());
+            }
+            path => panic!("Unexpected cover request: {path}"),
+        };
+        ("200 OK", mime, jpeg.clone())
     })
     .await;
-    let image = read_thumbnail(session, "cover".into()).await.unwrap();
-    assert_eq!(image.size, [160, 80]);
+    for id in [
+        "netease",
+        "mislabeled",
+        "vendor",
+        "binary",
+        "text",
+        "missing",
+        "vendor-bmp",
+    ] {
+        let image = read_thumbnail(session.clone(), id.into())
+            .await
+            .unwrap_or_else(|error| panic!("{id}: {error}"));
+        assert_eq!(image.size, [160, 80], "{id}");
+    }
+}
+
+#[tokio::test]
+async fn checks_the_file_signature_only_for_unrecognized_cover_types() {
+    let html = b"<html>Image unavailable</html>";
+    let session = crate::ui::http_fixture::session_with_response(move |_, url| {
+        let (mime, bytes): (&str, &[u8]) = match url.path() {
+            "/api/v1/media/common" => ("Image/JPEG; charset=binary", html),
+            "/api/v1/media/common-bmp" => ("image/bmp", html),
+            "/api/v1/media/vendor" => ("image/x-cover", html),
+            "/api/v1/media/text" => ("text/html", html),
+            "/api/v1/media/unsupported" => ("image/tiff", b"II*\0\x08\0\0\0"),
+            path => panic!("Unexpected cover request: {path}"),
+        };
+        ("200 OK", mime, bytes.to_vec())
+    })
+    .await;
+    assert_eq!(session.cover_bytes("common").await.unwrap(), html);
+    assert_eq!(session.cover_bytes("common-bmp").await.unwrap(), html);
+    assert!(read_thumbnail(session.clone(), "common".into())
+        .await
+        .is_err());
+    for id in ["vendor", "text", "unsupported"] {
+        assert_eq!(
+            session.cover_bytes(id).await.unwrap_err(),
+            "Unsupported cover image format.",
+            "{id}"
+        );
+    }
 }
 
 #[test]

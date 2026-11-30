@@ -1,5 +1,5 @@
-use super::{check_id, limited, Result, ServerSession, API_TIMEOUT};
-use reqwest::{header, Client, Method};
+use super::{check_id, image_response::read_image, Result, ServerSession, API_TIMEOUT};
+use reqwest::{Client, Method};
 use std::time::Duration;
 use url::{Host, Url};
 
@@ -94,23 +94,7 @@ impl ServerSession {
                 self.send(Method::GET, self.url(&path), None).await?
             }
         };
-        let mime = response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim();
-        // 网易云封面 CDN 使用 image/jpg 标记 JPEG 图片。
-        if !matches!(
-            mime,
-            "image/png" | "image/jpeg" | "image/jpg" | "image/webp" | "image/gif"
-        ) {
-            return Err("Unsupported cover image format.".into());
-        }
-        let bytes = limited(response, 8 * 1024 * 1024).await?;
+        let bytes = read_image(response, 8 * 1024 * 1024, "cover").await?;
         self.ensure_active()?;
         Ok(bytes)
     }

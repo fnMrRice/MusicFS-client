@@ -36,6 +36,10 @@ Windows 下，将鼠标停在任务栏的 MusicFS 图标上，可在窗口预览
 
 曲库专辑详情里的「更新封面」会让服务端重新下载第三方图片。平时浏览使用服务端保存的封面。
 
+封面和账号头像使用通用解码器。JPEG（含 `image/jpg`）、PNG、GIF、WebP 和 BMP 的 MIME 标签可直接进入解码。遇到其他标签或缺少 `Content-Type` 时，客户端先识别文件头。若格式未知或缺少对应解码器，客户端会在配置目录的 `images.log` 记录图片类别、响应 MIME 和拒绝原因。
+
+Windows 默认日志路径为 `%APPDATA%\MusicFS\MusicFS Desktop\config\images.log`。设置了 `MUSICFS_DESKTOP_CONFIG_DIR` 时，日志随配置保存在该目录。文件写满 256 KiB 后从头记录。
+
 ## 从源码运行
 
 安装 Rust（rustup 将读取 [rust-toolchain.toml](rust-toolchain.toml)）。Windows 构建使用 Visual Studio 的 MSVC 工具链和 Windows SDK。Linux 需要 X11/Wayland、OpenGL、ALSA 和 D-Bus 开发库、pkg-config 及 CJK 字体。启用「记住令牌」需要可用的 Secret Service。

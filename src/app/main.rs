@@ -10,6 +10,8 @@ mod fonts;
 mod i18n;
 #[path = "../desktop/icons.rs"]
 mod icons;
+#[path = "../desktop/image_log.rs"]
+mod image_log;
 #[path = "../desktop/model.rs"]
 mod model;
 #[path = "../desktop/player_ui/mod.rs"]
@@ -56,6 +58,7 @@ fn main() -> eframe::Result<()> {
     if system::handle_activation() {
         return Ok(());
     }
+    image_log::init(model::config_dir());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

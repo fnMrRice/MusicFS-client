@@ -1,14 +1,15 @@
+#[path = "task_popup.rs"]
+mod task_popup;
 #[path = "task_row.rs"]
 mod task_row;
-use super::{popup, style, Services};
-use crate::{i18n::tr, icons, task::Task};
-use eframe::egui::{self, Ui};
+use super::{style, Services};
+use crate::{i18n::tr, task::Task};
+use eframe::egui::Ui;
 use musicfs_server_adapter::{
-    tasks::{LibraryTask, TaskDetails, TaskPage, TaskSnapshot, TaskUpdates},
+    tasks::{LibraryTask, TaskAction, TaskDetails, TaskPage, TaskSnapshot, TaskUpdates},
     ServerSession,
 };
 use std::collections::{HashMap, HashSet};
-use task_row::task_details;
 
 #[derive(Default)]
 pub(super) struct Queue {
@@ -22,8 +23,8 @@ pub(super) struct Queue {
     history_error: Option<String>,
     pending: Option<Task<(TaskPage, HashSet<String>)>>,
     changed_during_read: HashMap<String, LibraryTask>,
-    cancel: Option<Task<()>>,
-    error: Option<String>,
+    actions: HashMap<String, Task<()>>,
+    action_errors: HashMap<String, String>,
     subscription_error: Option<String>,
 }
 
@@ -31,8 +32,29 @@ impl Queue {
     fn subscribe(&mut self, svc: Services<'_>) {
         self.updates = Some(svc.activity.subscribe_tasks());
         self.waiting = true;
-        self.error = None;
         self.subscription_error = None;
+    }
+
+    fn action_pending(&self, id: &str) -> bool {
+        self.actions.contains_key(id)
+    }
+
+    fn action_error(&self, id: &str) -> Option<&str> {
+        self.action_errors.get(id).map(String::as_str)
+    }
+
+    fn start_action(&mut self, ui: &Ui, svc: Services<'_>, id: String, action: TaskAction) {
+        if self.action_pending(&id) {
+            return;
+        }
+        self.action_errors.remove(&id);
+        let server = svc.server.clone();
+        self.actions.insert(
+            id.clone(),
+            Task::spawn(svc.runtime, ui.ctx(), async move {
+                server.control_task(&id, action).await
+            }),
+        );
     }
 
     fn apply(&mut self, snapshot: TaskSnapshot) -> bool {
@@ -151,12 +173,15 @@ impl Queue {
                 Err(e) => self.history_error = Some(e),
             }
         }
-        if let Some(result) = self.cancel.as_mut().and_then(Task::poll) {
-            self.cancel = None;
-            if let Err(e) = result {
-                self.error = Some(e);
+        // HTTP 只确认操作。任务状态、历史页与角标统一采用订阅快照。
+        self.actions.retain(|id, request| match request.poll() {
+            Some(Err(error)) => {
+                self.action_errors.insert(id.clone(), error);
+                false
             }
-        }
+            Some(Ok(())) => false,
+            None => true,
+        });
         if self.updates.is_none() {
             self.subscribe(svc);
         }
@@ -178,10 +203,7 @@ impl Queue {
                                     TaskDetails::MetadataRefresh { .. } => true,
                                 };
                                 updated
-                                    && matches!(
-                                        task.status.as_str(),
-                                        "succeeded" | "failed" | "cancelled"
-                                    )
+                                    && task.deletable()
                                     && !self
                                         .page
                                         .items
@@ -194,6 +216,13 @@ impl Queue {
                             self.load_history(ui, svc, cursor, self.history_pages);
                         }
                     }
+                    self.action_errors.retain(|id, _| {
+                        self.page
+                            .items
+                            .iter()
+                            .chain(&self.history)
+                            .any(|row| &row.id == id)
+                    });
                 }
                 Err(error) => {
                     self.waiting = false;
@@ -201,82 +230,7 @@ impl Queue {
                 }
             }
         }
-        let open = super::popup_open(ui, "tasks");
-        let r = icons::selectable_button(ui, "queue", tr("任务队列"), 36., 22., open);
-        if self.page.active_count > 0 {
-            let center = r.rect.right_top() + egui::vec2(-4., 6.);
-            ui.painter()
-                .circle_filled(center, 8., style::accent_fill(ui));
-            ui.painter().text(
-                center,
-                egui::Align2::CENTER_CENTER,
-                self.page.active_count.min(99),
-                egui::FontId::proportional(10.),
-                style::ON_ACCENT,
-            );
-        }
-        popup(ui, "tasks", &r, 315., |ui| {
-            ui.heading(tr("任务队列"));
-            if let Some(e) = self.subscription_error.as_ref().or(self.error.as_ref()) {
-                ui.colored_label(ui.visuals().error_fg_color, e);
-                if style::button(ui, tr("重试")).clicked() {
-                    self.subscribe(svc);
-                }
-            } else if self.page.items.is_empty() {
-                ui.weak(tr(if self.waiting {
-                    "正在读取任务…"
-                } else {
-                    "暂无任务"
-                }));
-            }
-            let mut cancel = None;
-            egui::ScrollArea::vertical()
-                .max_height(280.)
-                .show(ui, |ui| {
-                    for task in self.page.items.iter().chain(&self.history) {
-                        ui.separator();
-                        task_details(ui, task);
-                        ui.horizontal(|ui| {
-                            ui.weak(tr(match task.status.as_str() {
-                                "queued" => "等待执行",
-                                "running" => "任务正在执行",
-                                "succeeded" => "任务已完成",
-                                "failed" => "失败",
-                                "cancelled" => "已取消",
-                                "cancelling" => "正在中断…",
-                                other => other,
-                            }));
-                            if task.cancellable
-                                && style::add_button(
-                                    ui,
-                                    self.cancel.is_none(),
-                                    egui::Button::new(tr(if task.status == "queued" {
-                                        "取消"
-                                    } else {
-                                        "中断"
-                                    })),
-                                )
-                                .clicked()
-                            {
-                                cancel = Some(task.id.clone());
-                            }
-                        });
-                    }
-                    self.history_footer(ui, svc);
-                });
-            if let Some(id) = cancel {
-                let server = svc.server.clone();
-                self.cancel = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
-                    let id =
-                        url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
-                    let path = format!("/tasks/{id}/cancel");
-                    server
-                        .settings_json("POST", &path, Some(&serde_json::json!({})), &[])
-                        .await
-                        .map(|_| ())
-                }));
-            }
-        });
+        self.show_popup(ui, svc);
         catalog_changed
     }
 }
@@ -323,6 +277,7 @@ mod tests {
             id: id.into(),
             status: status.into(),
             cancellable: false,
+            pausable: false,
             error: None,
             details: TaskDetails::MetadataRefresh {
                 provider_name: String::new(),

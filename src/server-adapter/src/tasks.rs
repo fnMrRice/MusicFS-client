@@ -18,9 +18,48 @@ pub struct LibraryTask {
     pub id: String,
     pub status: String,
     pub cancellable: bool,
+    pub pausable: bool,
     pub error: Option<TaskError>,
     #[serde(flatten)]
     pub details: TaskDetails,
+}
+
+impl LibraryTask {
+    pub fn resumable(&self) -> bool {
+        self.status == "paused"
+    }
+
+    pub fn deletable(&self) -> bool {
+        matches!(self.status.as_str(), "succeeded" | "failed" | "cancelled")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskAction {
+    Pause,
+    Resume,
+    Cancel,
+    Delete,
+}
+
+impl super::ServerSession {
+    pub async fn control_task(&self, id: &str, action: TaskAction) -> super::Result<()> {
+        let base = format!("/tasks/{}", super::check_id(id)?);
+        let command = match action {
+            TaskAction::Pause => "pause",
+            TaskAction::Resume => "resume",
+            TaskAction::Cancel => "cancel",
+            TaskAction::Delete => {
+                return self
+                    .settings_json("DELETE", &base, None, &[])
+                    .await
+                    .map(|_| ());
+            }
+        };
+        self.settings_json("POST", &format!("{base}/{command}"), Some(&json!({})), &[])
+            .await
+            .map(|_| ())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -68,6 +107,7 @@ pub struct MergeResult {
 
 #[derive(Clone, Deserialize)]
 pub struct TaskError {
+    pub code: String,
     pub message: String,
 }
 
@@ -152,7 +192,7 @@ mod tests {
 
     #[test]
     fn reads_library_task_results_without_refresh_roots() {
-        let common = json!({"id":"id","status":"succeeded","cancellable":false});
+        let common = json!({"id":"id","status":"succeeded","cancellable":false,"pausable":false});
         for (kind, result) in [
             (
                 "albumAutoScrape",

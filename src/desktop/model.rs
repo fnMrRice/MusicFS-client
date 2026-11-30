@@ -8,6 +8,7 @@ pub mod audio;
 pub(crate) mod credentials;
 #[path = "model/queue.rs"]
 mod queue;
+use musicfs_server_adapter::cd_album::CdLocation;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -16,6 +17,15 @@ use std::{
 };
 use tokio::runtime::Handle;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkView {
+    #[default]
+    Masonry,
+    List,
+    Cards,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -23,6 +33,9 @@ pub struct Preferences {
     pub theme: String,
     pub accent: String,
     pub language: String,
+    pub work_view: WorkView,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cd_locations: std::collections::BTreeMap<String, CdLocation>,
     pub fades: FadeSettings,
     pub playback_mode: PlaybackMode,
     pub audio: audio::AudioPreferences,
@@ -41,6 +54,8 @@ impl Default for Preferences {
             theme: "dark".into(),
             accent: "default".into(),
             language: "system".into(),
+            work_view: WorkView::default(),
+            cd_locations: Default::default(),
             fades: FadeSettings::default(),
             playback_mode: PlaybackMode::default(),
             audio: Default::default(),

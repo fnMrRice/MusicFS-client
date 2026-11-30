@@ -37,6 +37,7 @@ impl Browser {
         instance: &str,
         roots: &[Root],
         selected: &mut Vec<(String, String, String)>,
+        cd_draft: bool,
     ) {
         if self.page.poll() {
             let page = self.page.value.take().unwrap();
@@ -123,7 +124,11 @@ impl Browser {
                     && self.page.error.is_none()
                     && self.revision.is_some()
                 {
-                    ui.weak(tr("此目录没有可浏览的子目录。"));
+                    ui.weak(tr(if cd_draft && self.path.is_empty() {
+                        "请先在服务端为此抓轨来源授权可访问的目录。"
+                    } else {
+                        "此目录没有可浏览的子目录。"
+                    }));
                 }
                 if self.next.is_some()
                     && !self.page.busy()

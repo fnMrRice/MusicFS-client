@@ -23,10 +23,10 @@ struct ContentType {
     library: Option<Library>,
 }
 
-#[derive(Deserialize, Serialize)]
-struct NamedValue {
-    id: String,
-    name: String,
+#[derive(Clone, Deserialize, Serialize)]
+pub struct NamedValue {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Deserialize)]
@@ -35,18 +35,21 @@ struct Library {
     order: u32,
     icon: String,
     #[serde(default)]
+    track_list_optional: bool,
+    #[serde(default)]
     separate_history: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkType {
     pub id: String,
     pub name: String,
     pub icon: String,
     pub separate_history: bool,
-    credit_roles: Vec<NamedValue>,
-    external_id_namespaces: Vec<NamedValue>,
+    pub track_list_optional: bool,
+    pub credit_roles: Vec<NamedValue>,
+    pub external_id_namespaces: Vec<NamedValue>,
 }
 
 impl WorkType {
@@ -65,19 +68,19 @@ impl WorkType {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct WorkExternalId {
     pub namespace: String,
     pub value: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Credit {
     pub role: String,
     pub name: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Work {
     pub work_id: String,
@@ -86,6 +89,10 @@ pub struct Work {
     pub description: String,
     pub credits: Vec<Credit>,
     pub tags: Vec<String>,
+    pub cover_path: Option<String>,
+    pub disc_toc: Option<String>,
+    pub show_in_track_list: bool,
+    pub revision: u64,
     #[serde(default)]
     pub external_ids: Vec<WorkExternalId>,
 }
@@ -237,6 +244,7 @@ impl ServerSession {
                         name: t.name,
                         icon: library.icon,
                         separate_history: library.separate_history,
+                        track_list_optional: library.track_list_optional,
                         credit_roles: t.credit_roles,
                         external_id_namespaces: t.external_id_namespaces,
                     },
@@ -253,12 +261,25 @@ impl ServerSession {
         query: &str,
         cursor: Option<&str>,
     ) -> Result<Page<Work>> {
+        self.works_filtered(content_type, query, "", cursor).await
+    }
+
+    pub async fn works_filtered(
+        &self,
+        content_type: &str,
+        query: &str,
+        tag: &str,
+        cursor: Option<&str>,
+    ) -> Result<Page<Work>> {
         let mut url = self.url("works");
         url.query_pairs_mut()
             .append_pair("contentType", check_id(content_type)?)
             .append_pair("limit", "40");
         if !query.trim().is_empty() {
             url.query_pairs_mut().append_pair("q", query.trim());
+        }
+        if !tag.trim().is_empty() {
+            url.query_pairs_mut().append_pair("tag", tag.trim());
         }
         if let Some(cursor) = cursor {
             url.query_pairs_mut().append_pair("after", cursor);

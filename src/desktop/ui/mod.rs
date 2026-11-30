@@ -3,6 +3,7 @@ mod actions;
 mod album_merge;
 mod artwork;
 mod catalog;
+mod cover_file;
 mod data;
 mod favorites;
 mod folders;
@@ -19,6 +20,7 @@ mod settings;
 mod shell;
 pub(crate) mod style;
 mod table;
+mod work_windows;
 
 #[cfg(test)]
 #[path = "../../../tests/native/playlist_pages.rs"]
@@ -57,6 +59,7 @@ pub(crate) use actions::Actions;
 pub(crate) use artwork::Artwork;
 pub(crate) use catalog::card_grid;
 use catalog::Catalog;
+pub(crate) use cover_file::pick_cover_file;
 use data::Pages;
 pub(crate) use data::{online_playlist_track, resolve_online_queue_track, CreditLink, Services};
 use eframe::egui;
@@ -83,6 +86,7 @@ pub struct DesktopUi {
 
 #[derive(Default)]
 struct SignedUi {
+    work_windows: work_windows::WorkWindows,
     settings: settings::Settings,
     screen: Screen,
     player: PlayerUi,
@@ -150,7 +154,13 @@ impl DesktopUi {
             return;
         };
         self.login = None;
-        let ui = self.signed.get_or_insert_with(SignedUi::default);
+        let ui = self.signed.get_or_insert_with(|| SignedUi {
+            work_windows: work_windows::WorkWindows::new(
+                &state.prefs,
+                &connection.server.info.instance_id,
+            ),
+            ..Default::default()
+        });
         let svc = Services {
             runtime: &state.runtime,
             activity: self.activity.get_or_insert_with(|| {
@@ -207,6 +217,9 @@ impl DesktopUi {
                 }
             }
             None => {}
+        }
+        if ui.work_windows.store_changes(&mut state.prefs) {
+            state.save_preferences();
         }
     }
 }
@@ -382,6 +395,7 @@ impl SignedUi {
                         self.navigate(Screen::Settings);
                     }
                 }
+                self.work_dialogs(ui, svc);
             });
         if self.actions.show_editor(ctx, svc, &self.lists) {
             self.load_lists(ctx, svc);

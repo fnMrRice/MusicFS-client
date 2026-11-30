@@ -1,7 +1,8 @@
 use crate::{
     i18n::tr,
     icons,
-    ui::{card_grid, style},
+    model::WorkView,
+    ui::{style, Artwork, Services},
 };
 use eframe::egui::{self, Color32, FontId, Rect, RichText, Stroke, StrokeKind};
 use musicfs_server_adapter::{Work, WorkType};
@@ -15,7 +16,8 @@ pub(super) fn type_icon(kind: &WorkType) -> &str {
 
 pub(super) fn mark(ui: &egui::Ui, rect: Rect, icon: &str) {
     ui.painter().rect_filled(rect, 9, style::accent_soft(ui));
-    let glyph = Rect::from_center_size(rect.center(), rect.size() * 0.55);
+    let side = (rect.width().min(rect.height()) * 0.55).min(52.);
+    let glyph = Rect::from_center_size(rect.center(), egui::Vec2::splat(side));
     icons::paint(ui, icon, glyph, style::accent(ui));
 }
 
@@ -60,113 +62,250 @@ pub(super) fn message(
         .inner
 }
 
-pub(super) fn cards(ui: &mut egui::Ui, items: &[Work], kind: &WorkType) -> Option<String> {
-    let width = ui.available_width();
-    let gap = ui.spacing().item_spacing.x;
-    let cols = ((width + gap) / (300. + gap)).floor().clamp(1., 4.) as usize;
-    let cell = egui::vec2(
-        ((width - (cols - 1) as f32 * gap) / cols as f32).max(1.),
-        128.,
-    );
-    let dark = ui.visuals().dark_mode;
-    let mut chosen = None;
-    card_grid(ui, items.len(), cols, cell, |ui, i, rect, response| {
-        let w = &items[i];
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &w.title));
-        if response.clicked() {
-            chosen = Some(w.work_id.clone());
+#[derive(Clone, Copy)]
+pub(super) enum EntryAction {
+    Open,
+    Edit,
+    Search,
+}
+
+fn menu(ui: &mut egui::Ui, is_cd: bool) -> Option<EntryAction> {
+    for (label, action) in [
+        ("查看详情", EntryAction::Open),
+        ("编辑作品资料", EntryAction::Edit),
+        ("搜索在线资料", EntryAction::Search),
+    ] {
+        if matches!(action, EntryAction::Search) && !is_cd {
+            continue;
         }
-        if !ui.is_rect_visible(rect) {
-            return;
+        if style::button(ui, tr(label)).clicked() {
+            ui.close_menu();
+            return Some(action);
         }
-        let fill = style::interaction(ui, &response).color(
-            style::surface(dark),
-            style::hovered(dark),
-            style::accent_soft(ui),
-        );
-        let border = if response.has_focus() {
-            style::accent(ui)
+    }
+    None
+}
+
+#[derive(Default)]
+pub(super) struct Gallery {
+    // 纹理可以被 LRU 淘汰；已知宽高比保留到本次列表刷新，向下翻页时布局稳定。
+    aspects: std::collections::HashMap<String, f32>,
+}
+
+impl Gallery {
+    fn tiles(
+        &mut self,
+        ui: &egui::Ui,
+        items: &[Work],
+        view: WorkView,
+        artwork: &Artwork,
+    ) -> (Vec<(Rect, f32)>, egui::Vec2) {
+        let width = ui.available_width().max(1.);
+        let gap = 12.;
+        let columns = if view == WorkView::List {
+            1
         } else {
-            style::line(dark)
+            ((width + gap) / (190. + gap)).floor().max(1.) as usize
         };
-        ui.painter()
-            .rect(rect, 9, fill, Stroke::new(1_f32, border), StrokeKind::Inside);
-        let inner = rect.shrink(14.);
-        let icon = Rect::from_min_size(inner.min, egui::Vec2::splat(40.));
-        mark(ui, icon, type_icon(kind));
-        let from = egui::pos2(icon.right() + 10., inner.top());
-        let header = Rect::from_min_max(from, egui::pos2(inner.right(), inner.top() + 52.));
-        let height = lines(
-            ui,
-            header,
-            &w.title,
-            style::bold(ui, 16.),
-            style::text(dark),
-            2,
-        );
-        if let Some(id) = w.external_ids.first() {
-            let at = egui::pos2(from.x, from.y + height + 2.);
-            lines(
-                ui,
-                Rect::from_min_max(at, header.max),
-                &id.value,
-                FontId::proportional(12.),
-                style::muted(dark),
-                1,
-            );
-        }
-        let mut y = inner.top() + 56.;
-        if !w.credits.is_empty() {
-            let credits = w
-                .credits
-                .iter()
-                .take(3)
-                .map(|c| {
-                    let role = tr(kind.role_label(&c.role));
-                    if role.is_empty() {
-                        c.name.clone()
-                    } else {
-                        format!("{role}  {}", c.name)
+        let cell = (width - (columns - 1) as f32 * gap) / columns as f32;
+        let mut bottoms = vec![0.; columns];
+        let mut tiles = Vec::with_capacity(items.len());
+        for (index, work) in items.iter().enumerate() {
+            let col = if view == WorkView::Masonry {
+                (0..columns)
+                    .min_by(|a, b| f32::total_cmp(&bottoms[*a], &bottoms[*b]))
+                    .unwrap()
+            } else {
+                index % columns
+            };
+            let cover_height = match view {
+                WorkView::List => 48.,
+                WorkView::Cards => cell - 16.,
+                WorkView::Masonry => {
+                    if let Some(ratio) = artwork.work_aspect(work) {
+                        if self.aspects.get(&work.work_id) != Some(&ratio) {
+                            self.aspects.insert(work.work_id.clone(), ratio);
+                        }
                     }
-                })
-                .collect::<Vec<_>>()
-                .join("   ·   ");
-            let area = Rect::from_min_max(egui::pos2(inner.left(), y), inner.max);
-            y += lines(
-                ui,
-                area,
-                &credits,
-                FontId::proportional(13.),
-                style::text(dark),
-                1,
-            ) + 5.;
+                    cell / self.aspects.get(&work.work_id).copied().unwrap_or(1.)
+                }
+            };
+            let height = match view {
+                WorkView::List => 64.,
+                WorkView::Cards => cover_height + 62.,
+                WorkView::Masonry => cover_height + 8. + title_height(ui, &work.title, cell),
+            };
+            let at = egui::pos2(col as f32 * (cell + gap), bottoms[col]);
+            tiles.push((
+                Rect::from_min_size(at, egui::vec2(cell, height)),
+                cover_height,
+            ));
+            bottoms[col] += height + gap;
         }
-        let area = Rect::from_min_max(egui::pos2(inner.left(), y), inner.max);
-        if !w.tags.is_empty() {
-            lines(
-                ui,
-                area,
-                &w.tags.join("   ·   "),
-                FontId::proportional(12.),
-                style::accent(ui),
-                1,
-            );
-        } else if !w.description.is_empty() {
-            lines(
-                ui,
-                area,
-                &w.description,
-                FontId::proportional(12.),
-                style::muted(dark),
-                if w.credits.is_empty() { 2 } else { 1 },
-            );
+        let height = (bottoms.into_iter().fold(0.0, f32::max) - gap).max(0.);
+        (tiles, egui::vec2(width, height))
+    }
+
+    pub(super) fn show<'a>(
+        &mut self,
+        ui: &mut egui::Ui,
+        items: &'a [Work],
+        kind: &WorkType,
+        view: WorkView,
+        svc: Services<'_>,
+        artwork: &mut Artwork,
+    ) -> Option<(EntryAction, &'a Work)> {
+        if items.is_empty() {
+            return None;
         }
-        response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(&w.title);
+        let (tiles, size) = self.tiles(ui, items, view, artwork);
+        let (grid_id, body) = ui.allocate_space(size);
+        let mut chosen = None;
+        for (work, (rect, cover_height)) in items.iter().zip(tiles) {
+            let rect = rect.translate(body.min.to_vec2());
+            let id = grid_id.with(&work.work_id);
+            let response = ui.interact(rect, id, egui::Sense::click());
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &work.title)
+            });
+            if response.gained_focus() {
+                response.scroll_to_me(None);
+            }
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
+            let inner = match view {
+                WorkView::Masonry => rect,
+                _ => rect.shrink(8.),
+            };
+            let cover = Rect::from_min_size(
+                inner.min,
+                egui::vec2(
+                    if view == WorkView::List {
+                        cover_height
+                    } else {
+                        inner.width()
+                    },
+                    cover_height,
+                ),
+            );
+            let dark = ui.visuals().dark_mode;
+            let fill = if view == WorkView::Masonry {
+                Color32::TRANSPARENT
+            } else {
+                style::surface(dark)
+            };
+            let fill = style::interaction(ui, &response).color(
+                fill,
+                style::hovered(dark),
+                style::accent_soft(ui),
+            );
+            ui.painter().rect_filled(rect, 9, fill);
+            if response.has_focus() {
+                ui.painter().rect_stroke(
+                    rect,
+                    9,
+                    Stroke::new(2_f32, style::accent(ui)),
+                    StrokeKind::Inside,
+                );
+            }
+            if !artwork.paint_work(ui, cover, svc, work) {
+                mark(ui, cover, type_icon(kind));
+            }
+            if view == WorkView::List {
+                let text = Rect::from_min_max(
+                    egui::pos2(cover.right() + 12., inner.top() + 2.),
+                    egui::pos2(inner.right() - 34., inner.bottom()),
+                );
+                lines(
+                    ui,
+                    text,
+                    &work.title,
+                    style::bold(ui, 15.),
+                    style::text(dark),
+                    1,
+                );
+                let credit = work
+                    .credits
+                    .iter()
+                    .map(|person| person.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" / ");
+                let label = Rect::from_min_max(text.min + egui::vec2(0., 23.), text.max);
+                lines(
+                    ui,
+                    label,
+                    &credit,
+                    FontId::proportional(13.),
+                    style::muted(dark),
+                    1,
+                );
+            } else {
+                let text =
+                    Rect::from_min_max(egui::pos2(inner.left(), cover.bottom() + 8.), inner.max);
+                lines(
+                    ui,
+                    text,
+                    &work.title,
+                    style::bold(ui, 15.),
+                    style::text(dark),
+                    2,
+                );
+            }
+            let at = if view == WorkView::List {
+                egui::pos2(inner.right() - 30., rect.center().y - 14.)
+            } else {
+                egui::pos2(cover.right() - 32., cover.top() + 4.)
+            };
+            if let Some(action) =
+                entry_actions(ui, response, at, &work.title, kind.id == "cd_album")
+            {
+                chosen = Some((action, work));
+            }
+        }
+        chosen
+    }
+}
+
+fn entry_actions(
+    ui: &mut egui::Ui,
+    response: egui::Response,
+    menu_at: egui::Pos2,
+    title: &str,
+    is_cd: bool,
+) -> Option<EntryAction> {
+    let id = response.id;
+    let mut chosen = response.clicked().then_some(EntryAction::Open);
+    response.context_menu(|ui| {
+        if let Some(action) = menu(ui, is_cd) {
+            chosen = Some(action);
+        }
     });
-    chosen
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(title);
+    let mut overlay = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(id.with("menu"))
+            .max_rect(Rect::from_min_size(menu_at, egui::vec2(28., 28.)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let more = style::menu_button(&mut overlay, "⋯", |ui| menu(ui, is_cd));
+    more.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("作品操作")));
+    more.response.on_hover_text(tr("作品操作"));
+    more.inner.flatten().or(chosen)
+}
+
+fn title_height(ui: &egui::Ui, title: &str, width: f32) -> f32 {
+    let mut job = egui::text::LayoutJob::simple(
+        title.to_owned(),
+        style::bold(ui, 15.),
+        style::text(ui.visuals().dark_mode),
+        width,
+    );
+    job.wrap.max_rows = 2;
+    ui.fonts(|f| f.layout_job(job).size().y)
 }
 
 pub(super) fn lines(
@@ -184,3 +323,7 @@ pub(super) fn lines(
     ui.painter_at(rect).galley(rect.min, galley, color);
     height
 }
+
+#[cfg(test)]
+#[path = "../../../tests/native/work_gallery.rs"]
+mod tests;

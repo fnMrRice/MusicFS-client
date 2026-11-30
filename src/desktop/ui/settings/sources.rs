@@ -3,7 +3,9 @@ mod accounts;
 mod album;
 mod anonymous;
 mod api;
+mod cd_roots;
 mod directories;
+pub(in crate::ui) use cd_roots::CdRootSetup;
 mod local;
 mod scans;
 mod watch;
@@ -91,10 +93,7 @@ impl Sources {
             });
         }
         let plugins = self.plugins.value.as_deref().unwrap_or_default();
-        for plugin in plugins
-            .iter()
-            .filter(|p| text(p, "pluginId") == "musicfs.plugin.source.localfiles")
-        {
+        for plugin in plugins.iter().filter(|p| is_directory_plugin(p)) {
             for instance in plugin["instances"].as_array().into_iter().flatten() {
                 let id = text(instance, "instanceId");
                 if !visible.insert(id) {
@@ -110,10 +109,15 @@ impl Sources {
                     if open {
                         title.scroll_to_me(Some(egui::Align::Min));
                     }
-                    self.locals
-                        .entry(id.into())
-                        .or_default()
-                        .show(ui, svc, instance, provider, open, refresh);
+                    self.locals.entry(id.into()).or_default().show(
+                        ui,
+                        svc,
+                        instance,
+                        provider,
+                        open,
+                        refresh,
+                        text(plugin, "pluginId") != CD_ALBUM_PLUGIN,
+                    );
                     ui.separator();
                 });
             }
@@ -142,4 +146,14 @@ fn is_source(v: &Value) -> bool {
         || v.pointer("/plugin/features")
             .and_then(Value::as_array)
             .is_some_and(|features| features.iter().any(|f| f == "music-source"))
+}
+
+pub(super) const CD_ALBUM_PLUGIN: &str = "musicfs.plugin.content.cd_album";
+
+fn is_directory_plugin(plugin: &Value) -> bool {
+    text(plugin, "pluginId") == "musicfs.plugin.source.localfiles"
+        || plugin
+            .pointer("/plugin/features")
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item == "directory-source"))
 }

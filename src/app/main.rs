@@ -22,6 +22,8 @@ mod system;
 mod task;
 #[path = "../desktop/ui/mod.rs"]
 mod ui;
+#[path = "../desktop/work_editor/mod.rs"]
+mod work_editor;
 
 use eframe::egui;
 use std::time::Duration;

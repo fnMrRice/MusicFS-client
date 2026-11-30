@@ -1,5 +1,8 @@
 use super::Services;
-use crate::{player_ui::cover::read_thumbnail, task::Task};
+use crate::{
+    player_ui::cover::{read_thumbnail, read_work_thumbnail},
+    task::Task,
+};
 use eframe::egui::{self, ColorImage, TextureHandle};
 use std::collections::HashMap;
 
@@ -21,6 +24,51 @@ pub struct Artwork {
 }
 
 impl Artwork {
+    pub fn work_aspect(&self, work: &musicfs_server_adapter::Work) -> Option<f32> {
+        let key = Self::work_key(work, work.cover_path.as_deref()?);
+        let (_, texture) = self.items.get(&key)?;
+        let size = texture.as_ref()?.size_vec2();
+        Some(size.x / size.y)
+    }
+
+    fn work_key(work: &musicfs_server_adapter::Work, path: &str) -> String {
+        format!("work:{}:{}:{path}", work.work_id, work.revision)
+    }
+
+    pub fn paint_work(
+        &mut self,
+        ui: &egui::Ui,
+        rect: egui::Rect,
+        svc: Services<'_>,
+        work: &musicfs_server_adapter::Work,
+    ) -> bool {
+        let Some(path) = work.cover_path.as_deref() else {
+            return false;
+        };
+        if !ui.is_rect_visible(rect) || !rect.is_positive() {
+            return false;
+        }
+        let key = Self::work_key(work, path);
+        self.touch(&key, || {
+            Task::spawn(
+                svc.runtime,
+                ui.ctx(),
+                read_work_thumbnail(svc.server.clone(), path.to_owned()),
+            )
+        });
+        let Some((_, Some(texture))) = self.items.get(&key) else {
+            return false;
+        };
+        let size = texture.size_vec2();
+        let scale = (rect.width() / size.x).max(rect.height() / size.y);
+        let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), rect.size() / (size * scale));
+        egui::Image::new(texture)
+            .uv(uv)
+            .corner_radius(6)
+            .paint_at(ui, rect);
+        true
+    }
+
     pub fn retry_failed(&mut self) {
         self.items.retain(|_, (_, texture)| texture.is_some());
         for pending in &mut self.pending {

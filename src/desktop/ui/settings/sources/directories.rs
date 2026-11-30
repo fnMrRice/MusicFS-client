@@ -65,6 +65,8 @@ pub(super) enum Action {
 }
 
 pub(super) struct Editor {
+    pub(super) scan_after_save: bool,
+    cd_draft_enabled: Option<bool>,
     config: Config,
     action: Action,
     name: String,
@@ -101,6 +103,8 @@ impl Editor {
             .unwrap_or_default();
         Self {
             config,
+            scan_after_save: true,
+            cd_draft_enabled: None,
             action,
             name,
             options,
@@ -110,6 +114,12 @@ impl Editor {
             key: None,
             sent: None,
         }
+    }
+    pub(super) fn cd_draft(config: Config, enabled: bool) -> Self {
+        let mut editor = Self::new(config, Action::Add);
+        editor.scan_after_save = false;
+        editor.cd_draft_enabled = Some(enabled);
+        editor
     }
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, instance: &str) -> Option<Event> {
         if self.save.poll() {
@@ -128,13 +138,18 @@ impl Editor {
             ui.add_enabled_ui(!self.save.busy()&&!uncertain,|ui|{
                 match self.action {
                     Action::Add=>{
+                        if self.cd_draft_enabled == Some(false) {
+                            ui.label(tr("此抓轨来源已禁用。可先设置目录，启用来源后再导入专辑。"));
+                        }
                         ui.weak(tr("只能选择服务端允许访问的目录或其子目录。这里显示的是服务端的文件夹。"));
-                        self.browser.show(ui,svc,instance,&self.config.roots,&mut self.selected);
+                        self.browser.show(ui,svc,instance,&self.config.roots,&mut self.selected, self.cd_draft_enabled.is_some());
                     },
                     Action::Edit(_)=>{ui.label(tr("目录名称")); ui.text_edit_singleline(&mut self.name);},
                     Action::Remove(_)=>{ui.label(format!("{} · {}",tr("删除本地目录"),self.name));ui.weak(tr("仅移除此音乐导入目录，磁盘文件和已有曲库记录会保留，允许访问的目录不受影响。"));}
                 }
-                if !matches!(self.action,Action::Remove(_)) {
+                if self.cd_draft_enabled.is_some() {
+                    visibility_options(ui, &mut self.options);
+                } else if !matches!(self.action,Action::Remove(_)) {
                     options_ui(ui,&mut self.options);
                 }
                 let can=match &self.action {
@@ -184,9 +199,17 @@ impl Editor {
             roots.push(v);
         }
         if matches!(self.action, Action::Add) {
+            let defaults = self.config.import_options.as_ref().map(|v| v.import_defaults.clone()).unwrap_or_default();
             for (id, name, path) in &self.selected {
-                roots.push(json!({"id":id,"name":name,"path":path,"importDefaults":self.options}));
+                let mut root = json!({"id":id,"name":name,"path":path});
+                if self.cd_draft_enabled.is_none() || self.options != defaults {
+                    root["importDefaults"] = json!(self.options);
+                }
+                roots.push(root);
             }
+        }
+        if self.cd_draft_enabled.is_some() {
+            return json!({"musicRoots":roots});
         }
         json!({"musicRoots":roots,"importDefaults":self.config.import_options.clone().unwrap_or_default().import_defaults})
     }
@@ -201,7 +224,7 @@ impl Editor {
             svc.server.clone(),
             id.to_owned(),
             self.config.revision.clone(),
-            !matches!(self.action, Action::Remove(_)),
+            self.scan_after_save && !matches!(self.action, Action::Remove(_)),
         );
         let activity = svc.activity.subscribe();
         self.save.start(ui, svc, async move {
@@ -281,11 +304,15 @@ fn options_ui(ui: &mut egui::Ui, o: &mut Options) {
                 ui.weak(tr("0 表示全部递归"));
             })
         });
-        let mut hidden = !o.skip_hidden;
-        if style::checkbox(ui, &mut hidden, tr("包含隐藏文件和目录")).changed() {
-            o.skip_hidden = !hidden;
-        }
-        style::checkbox(ui, &mut o.respect_no_media, tr("遵循 .nomedia 标记"));
+        visibility_options(ui, o);
         style::checkbox(ui, &mut o.import_artwork, tr("导入曲目封面"));
     });
+}
+
+fn visibility_options(ui: &mut egui::Ui, options: &mut Options) {
+    let mut hidden = !options.skip_hidden;
+    if style::checkbox(ui, &mut hidden, tr("包含隐藏文件和目录")).changed() {
+        options.skip_hidden = !hidden;
+    }
+    style::checkbox(ui, &mut options.respect_no_media, tr("遵循 .nomedia 标记"));
 }

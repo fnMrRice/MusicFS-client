@@ -28,6 +28,12 @@ impl Detail {
         &self.id
     }
 
+    pub(super) fn saved(&mut self, id: &str) {
+        if self.id == id {
+            self.data = Resource::default();
+        }
+    }
+
     fn load(&mut self, ui: &egui::Ui, svc: Services<'_>) {
         let (server, id) = (svc.server.clone(), self.id.clone());
         self.data.start(ui.ctx(), svc.runtime, async move {
@@ -83,12 +89,28 @@ impl Detail {
                 .find_map(|node| node.cover_object_id.as_deref())
         });
         summary(ui, &data.work, kind, |ui, rect| {
-            if cover.is_some() {
-                artwork.paint(ui, rect, svc, cover);
-            } else {
-                gallery::mark(ui, rect, gallery::type_icon(kind));
+            if !artwork.paint_work(ui, rect, svc, &data.work) {
+                if cover.is_some() {
+                    artwork.paint(ui, rect, svc, cover);
+                } else {
+                    gallery::mark(ui, rect, gallery::type_icon(kind));
+                }
             }
         });
+        let action = ui
+            .horizontal_wrapped(|ui| {
+                if style::button(ui, tr("编辑作品资料")).clicked() {
+                    return Some(BrowseAction::EditWork(data.work.clone()));
+                }
+                if kind.id == "cd_album" && style::button(ui, tr("搜索在线资料")).clicked() {
+                    return Some(BrowseAction::SearchWork(data.work.clone()));
+                }
+                None
+            })
+            .inner;
+        if action.is_some() {
+            return action;
+        }
         ui.add_space(12.);
         if data.packages.is_empty() {
             gallery::message(ui, "folder", tr("此作品尚未关联本地副本。"), "", None);

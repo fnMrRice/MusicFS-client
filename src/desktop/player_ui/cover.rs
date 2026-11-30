@@ -62,15 +62,25 @@ pub(crate) async fn read_thumbnail(
     session: ServerSession,
     id: String,
 ) -> Result<ColorImage, String> {
-    let bytes = session.cover_bytes(&id).await?;
-    tokio::task::spawn_blocking(move || thumbnail(bytes).map(|img| color_image(&img)))
+    decode_thumbnail(session.cover_bytes(&id).await?, 160).await
+}
+
+pub(crate) async fn read_work_thumbnail(
+    session: ServerSession,
+    path: String,
+) -> Result<ColorImage, String> {
+    decode_thumbnail(session.work_cover_bytes(&path).await?, 480).await
+}
+
+async fn decode_thumbnail(bytes: Vec<u8>, edge: u32) -> Result<ColorImage, String> {
+    tokio::task::spawn_blocking(move || thumbnail(bytes, edge).map(|img| color_image(&img)))
         .await
         .map_err(|_| "Artwork decoding interrupted.")?
 }
 
 fn playing_artwork(bytes: Vec<u8>) -> Result<(ColorImage, Arc<[u8]>), String> {
     use image::ImageEncoder;
-    let image = thumbnail(bytes)?;
+    let image = thumbnail(bytes, 160)?;
     let mut png = Vec::new();
     image::codecs::png::PngEncoder::new(&mut png)
         .write_image(
@@ -83,7 +93,7 @@ fn playing_artwork(bytes: Vec<u8>) -> Result<(ColorImage, Arc<[u8]>), String> {
     Ok((color_image(&image), Arc::from(png)))
 }
 
-fn thumbnail(bytes: Vec<u8>) -> Result<image::RgbaImage, String> {
+fn thumbnail(bytes: Vec<u8>, edge: u32) -> Result<image::RgbaImage, String> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
@@ -95,7 +105,7 @@ fn thumbnail(bytes: Vec<u8>) -> Result<image::RgbaImage, String> {
     Ok(reader
         .decode()
         .map_err(|e| e.to_string())?
-        .thumbnail(160, 160)
+        .thumbnail(edge, edge)
         .to_rgba8())
 }
 

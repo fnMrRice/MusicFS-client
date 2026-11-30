@@ -27,6 +27,7 @@ impl Local {
         provider: Option<&Value>,
         open: bool,
         refresh: bool,
+        scan_after_save: bool,
     ) {
         let id = text(instance, "instanceId");
         if open {
@@ -130,7 +131,9 @@ impl Local {
         }
         if let Some(a) = action {
             if self.editor.is_none() {
-                self.editor = Some(Editor::new(config.clone(), a));
+                let mut editor = Editor::new(config.clone(), a);
+                editor.scan_after_save = scan_after_save;
+                self.editor = Some(editor);
             }
         }
         if let Some(event) = self

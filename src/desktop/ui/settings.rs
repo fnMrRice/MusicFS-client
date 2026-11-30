@@ -1,6 +1,7 @@
 mod audio;
 mod plugins;
 mod sources;
+pub(super) use sources::CdRootSetup;
 
 use super::{data::Services, themes, HostAction};
 use crate::{

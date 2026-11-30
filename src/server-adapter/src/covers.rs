@@ -18,6 +18,12 @@ pub(super) fn image_client() -> Result<Client> {
 
 pub(super) fn cover_endpoint(cover: &str) -> Result<String> {
     if let Some(id) = cover
+        .strip_prefix("/api/v1/works/")
+        .and_then(|s| s.strip_suffix("/cover"))
+    {
+        return Ok(format!("works/{}/cover", check_id(id)?));
+    }
+    if let Some(id) = cover
         .strip_prefix("/api/v1/library/albums/")
         .and_then(|s| s.strip_suffix("/artwork"))
     {

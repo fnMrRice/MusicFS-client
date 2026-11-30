@@ -33,7 +33,7 @@ UI、快捷键和 `control.api` 将操作提交到 PlayerCore；PlayerCore 完�
 
 桌面作品库沿用[共享作品库线框](../../docs/prototypes/work-library.salt.puml)。展开后首项是“曲目列表”，其后按 Server 内容插件声明的顺序展示“CD专辑”“ASMR”“电台”。CD专辑沿用原抓轨入口的光盘图标。每个插件入口只查询自己的作品。普通音乐专辑仍可从曲目列表的专辑视图浏览。
 
-后续规划的 CD 专辑编辑表单中，用户可勾选“在曲目列表中显示”。该设置按专辑保存在 Server，默认关闭；启用后同一批音轨也可从普通曲目列表、筛选及播放全部访问。ASMR 和电台的音轨只在各自作品库中浏览。桌面接入方式见[Server 接入与界面复用](implementation/server-integration.md)。
+CD 专辑、ASMR 和电台共用固定筛选栏及瀑布流、列表和卡片视图。CD 专辑创建和编辑表单可勾选“在曲目列表中显示本专辑的曲目”。开关按专辑保存在 Server，默认关闭，开启后可在普通曲目列表中浏览和播放这些音轨。ASMR 和电台的音轨只在各自作品库中浏览。桌面接入方式见[Server 接入与界面复用](implementation/server-integration.md)。
 
 ## 4. 连接与本地生命周期
 

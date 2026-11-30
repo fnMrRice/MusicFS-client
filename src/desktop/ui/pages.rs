@@ -123,7 +123,14 @@ impl SignedUi {
                 return;
             }
             Screen::Works(id) => {
-                let q = self.browse.works(ui, svc, &mut self.catalog.artwork, &id);
+                self.catalog.artwork.poll(ui.ctx());
+                let q = self.browse.works(
+                    ui,
+                    svc,
+                    &mut self.catalog.artwork,
+                    &id,
+                    &mut self.work_windows.view,
+                );
                 self.browse_action(svc, q);
                 return;
             }
@@ -158,6 +165,34 @@ impl SignedUi {
         use crate::browse::BrowseAction;
         if let Some(request) = request {
             let result = match request {
+                BrowseAction::CreateWork(kind) => {
+                    if let Some(kind) = self.browse.types().iter().find(|t| t.id == kind) {
+                        self.work_windows.create(kind);
+                    }
+                    return;
+                }
+                BrowseAction::EditWork(work) => {
+                    if let Some(kind) = self
+                        .browse
+                        .types()
+                        .iter()
+                        .find(|t| t.id == work.content_type)
+                    {
+                        self.work_windows.editor.edit(kind, &work);
+                    }
+                    return;
+                }
+                BrowseAction::SearchWork(work) => {
+                    if let Some(kind) = self
+                        .browse
+                        .types()
+                        .iter()
+                        .find(|t| t.id == work.content_type)
+                    {
+                        self.work_windows.editor.search(kind, &work);
+                    }
+                    return;
+                }
                 BrowseAction::OpenOrigin(origin) => {
                     self.open_origin(&origin);
                     return;

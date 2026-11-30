@@ -1,5 +1,7 @@
 pub mod activity;
 mod catalog;
+pub mod cd_album;
+mod cd_scraping;
 mod control;
 mod covers;
 pub mod folders;
@@ -16,6 +18,7 @@ pub mod tasks;
 mod track;
 mod track_actions;
 pub use track::{SourceGroup, SourceVersion, TrackCredit};
+mod work_images;
 mod works;
 
 use std::sync::{
@@ -67,6 +70,7 @@ pub struct ServerSession {
     origin: Url,
     client: Client,
     image_client: Client,
+    scraper_image_hosts: Arc<tokio::sync::OnceCell<Vec<Vec<String>>>>,
     album_artwork_client: Client,
     cookies: Arc<Jar>,
     active: Arc<AtomicBool>,
@@ -239,6 +243,7 @@ impl ServerSession {
             origin,
             client,
             image_client: covers::image_client()?,
+            scraper_image_hosts: Arc::default(),
             album_artwork_client: http_client(cookies.clone(), covers::ALBUM_ARTWORK_TIMEOUT)?,
             cookies,
             active: Arc::new(AtomicBool::new(true)),

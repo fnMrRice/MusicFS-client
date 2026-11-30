@@ -20,6 +20,8 @@ pub(super) fn show(
     writable: bool,
 ) -> Option<Command> {
     let mut result = None;
+    let directory_source = plugin.plugin_id == "musicfs.plugin.source.localfiles"
+        || plugin.purposes().contains("directory-source");
     ui.group(|ui| {
         ui.set_min_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
@@ -126,16 +128,14 @@ pub(super) fn show(
                 }
                 if instance.runtime_state == "pending_configuration" {
                     ui.weak(tr(match plugin.plugin_id.as_str() {
-                        "musicfs.plugin.source.localfiles" => "请从允许访问的目录中选择音乐目录。",
+                        _ if directory_source => "请从允许访问的目录中选择音乐目录。",
                         "musicfs.plugin.decoder.ffmpeg" => {
                             "请在服务端配置可用的 FFmpeg 和 ffprobe 路径。"
                         }
                         _ => "请在服务端完成插件配置。",
                     }));
                 }
-                if plugin.plugin_id == "musicfs.plugin.source.localfiles"
-                    && style::link(ui, tr("管理音乐目录")).clicked()
-                {
+                if directory_source && style::link(ui, tr("管理音乐目录")).clicked() {
                     result = Some(Command::Directory(instance.instance_id.clone()));
                 }
                 if switchable && switch(ui, instance.configured_enabled, tr("实例开关")) {

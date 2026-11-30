@@ -132,6 +132,7 @@ impl Order {
                             let id = text(v, "pluginId");
                             if v["available"] == true
                                 && v["requiresExternalId"] != true
+                                && v["requiresDiscToc"] != true
                                 && ["albumDetails", "albumTracks"].iter().all(|f| {
                                     v["fields"]
                                         .as_array()

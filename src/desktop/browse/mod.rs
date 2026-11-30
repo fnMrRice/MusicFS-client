@@ -19,6 +19,9 @@ use self::{
 };
 
 pub enum BrowseAction {
+    CreateWork(String),
+    EditWork(musicfs_server_adapter::Work),
+    SearchWork(musicfs_server_adapter::Work),
     Play(Track),
     Next(Track),
     PlayAll(Vec<Track>),
@@ -81,6 +84,13 @@ impl BrowseUi {
     pub(crate) fn open_work(&mut self, kind: &str, id: &str) {
         self.works.open(kind, id);
     }
+    pub(crate) fn work_saved(&mut self, kind: &str, id: &str, created: bool) {
+        self.works.saved(kind, id, created);
+        self.history.saved(kind, id);
+    }
+    pub(crate) fn work_list_changed(&mut self, kind: &str) {
+        self.works.invalidate(kind);
+    }
     pub fn recommendations(
         &mut self,
         ui: &mut egui::Ui,
@@ -96,6 +106,7 @@ impl BrowseUi {
         svc: crate::ui::Services<'_>,
         artwork: &mut crate::ui::Artwork,
         type_id: &str,
+        view: &mut crate::model::WorkView,
     ) -> Option<BrowseAction> {
         let kind = self
             .types
@@ -103,7 +114,7 @@ impl BrowseUi {
             .as_ref()?
             .iter()
             .find(|t| t.id == type_id)?;
-        self.works.show(ui, svc, artwork, kind)
+        self.works.show(ui, svc, artwork, kind, view)
     }
 
     pub fn history(

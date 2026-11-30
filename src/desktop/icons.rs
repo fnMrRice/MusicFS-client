@@ -69,6 +69,23 @@ fn atlas(ui: &Ui) -> TextureHandle {
 }
 
 pub fn paint(ui: &Ui, name: &str, rect: Rect, tint: Color32) {
+    if name == "masonry" {
+        for (left, top, right, bottom) in [
+            (0.05, 0.05, 0.42, 0.62),
+            (0.05, 0.73, 0.42, 0.95),
+            (0.55, 0.05, 0.92, 0.32),
+            (0.55, 0.43, 0.92, 0.95),
+        ] {
+            let at = |x, y| rect.min + egui::vec2(rect.width() * x, rect.height() * y);
+            ui.painter().rect_stroke(
+                Rect::from_min_max(at(left, top), at(right, bottom)),
+                1,
+                egui::Stroke::new(1.4_f32, tint),
+                egui::StrokeKind::Inside,
+            );
+        }
+        return;
+    }
     if name == "link" {
         let point =
             |x: f32, y: f32| rect.min + egui::vec2(x * rect.width() / 16., y * rect.height() / 16.);

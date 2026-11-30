@@ -1,3 +1,8 @@
+mod toolbar;
+#[cfg(test)]
+#[path = "../../../tests/native/work_toolbar_scroll.rs"]
+mod toolbar_scroll;
+
 use super::{
     resource::{Pages, Resource},
     work_detail::Detail,
@@ -5,7 +10,7 @@ use super::{
 };
 use crate::{
     i18n::tr,
-    icons,
+    model::WorkView,
     ui::{style, Artwork, Services},
 };
 use eframe::egui;
@@ -15,7 +20,10 @@ use musicfs_server_adapter::{Work, WorkHistoryEntry, WorkType};
 pub(super) struct Works {
     kind: String,
     draft: String,
+    tag_draft: String,
     query: String,
+    tag: String,
+    gallery: gallery::Gallery,
     pages: Pages<Work>,
     detail: Option<Detail>,
 }
@@ -28,12 +36,35 @@ impl Works {
             ..Default::default()
         };
     }
+    pub(super) fn saved(&mut self, kind: &str, id: &str, created: bool) {
+        if self.kind != kind {
+            if created {
+                self.open(kind, id);
+            }
+            return;
+        }
+        self.invalidate(kind);
+        if created {
+            self.detail = Some(Detail::new(id.into()));
+        } else if let Some(detail) = &mut self.detail {
+            detail.saved(id);
+        }
+    }
+
+    pub(super) fn invalidate(&mut self, kind: &str) {
+        if self.kind == kind {
+            self.pages = Pages::default();
+            self.gallery = gallery::Gallery::default();
+        }
+    }
+
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
         svc: Services<'_>,
         artwork: &mut Artwork,
         kind: &WorkType,
+        view: &mut WorkView,
     ) -> Option<BrowseAction> {
         if self.kind != kind.id {
             *self = Self {
@@ -53,52 +84,39 @@ impl Works {
             }
         }
         self.pages.poll();
-        let mut reload = false;
-        ui.horizontal(|ui| {
-            let edit = ui.add_sized(
-                [ui.available_width().min(420.), 38.],
-                egui::TextEdit::singleline(&mut self.draft)
-                    .hint_text(tr("搜索作品名、创作者或简介"))
-                    .char_limit(256)
-                    .margin(egui::Margin::symmetric(12, 6))
-                    .vertical_align(egui::Align::Center),
-            );
-            if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::F)) {
-                edit.request_focus();
-            }
-            let submit = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if style::primary(ui, tr("搜索"), true).clicked() || submit {
-                self.query = self.draft.trim().to_owned();
-                reload = true;
-            }
-            if !self.draft.is_empty() || !self.query.is_empty() {
-                if icons::button(ui, "close", tr("清除搜索"), 34., 15.).clicked() {
-                    self.draft.clear();
-                    self.query.clear();
-                    reload = true;
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icons::button(ui, "refresh", tr("刷新列表"), 38., 19.).clicked() {
-                    reload = true;
-                }
-            });
-        });
-        ui.add_space(5.);
-        ui.separator();
-        ui.add_space(7.);
-        if reload {
-            self.pages = Pages::default();
+        let mut action = None;
+        let toolbar = self.toolbar(ui, kind, view);
+        if toolbar.create {
+            action = Some(BrowseAction::CreateWork(kind.id.clone()));
         }
+        if toolbar.reload {
+            self.pages = Pages::default();
+            self.gallery = gallery::Gallery::default();
+            artwork.retry_failed();
+        }
+        artwork.poll(ui.ctx());
         if !self.pages.request.started {
             self.load(ui, svc);
         }
         egui::ScrollArea::vertical()
-            .id_salt(("work-list", &kind.id, &self.query))
+            .id_salt(("work-list", &kind.id, &self.query, &self.tag))
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                if let Some(id) = gallery::cards(ui, &self.pages.items, kind) {
-                    self.detail = Some(Detail::new(id));
+                if let Some((selected, work)) =
+                    self.gallery
+                        .show(ui, &self.pages.items, kind, *view, svc, artwork)
+                {
+                    match selected {
+                        gallery::EntryAction::Open => {
+                            self.detail = Some(Detail::new(work.work_id.clone()))
+                        }
+                        gallery::EntryAction::Edit => {
+                            action = Some(BrowseAction::EditWork(work.clone()))
+                        }
+                        gallery::EntryAction::Search => {
+                            action = Some(BrowseAction::SearchWork(work.clone()))
+                        }
+                    }
                     ui.ctx().request_repaint();
                 }
                 if let Some(error) = &self.pages.request.error {
@@ -121,73 +139,75 @@ impl Works {
                         self.load(ui, svc);
                     }
                 } else if self.pages.items.is_empty() {
-                    if self.query.is_empty() {
-                        empty_library(ui, svc, kind);
+                    if self.query.is_empty() && self.tag.is_empty() {
+                        empty_library(ui, kind);
                     } else {
-                        let note = tr("没有与“{0}”匹配的作品。").replace("{0}", &self.query);
                         if gallery::message(
                             ui,
                             "search",
                             tr("未找到作品"),
-                            &note,
+                            "",
                             Some(tr("清除搜索")),
                         ) {
                             self.query.clear();
                             self.draft.clear();
+                            self.tag.clear();
+                            self.tag_draft.clear();
                             self.pages = Pages::default();
                             ui.ctx().request_repaint();
                         }
                     }
                 }
             });
-        None
+        action
     }
     fn load(&mut self, ui: &egui::Ui, svc: Services<'_>) {
-        let (server, kind, query, next) = (
+        let (server, kind, query, tag, next) = (
             svc.server.clone(),
             self.kind.clone(),
             self.query.clone(),
+            self.tag.clone(),
             self.pages.next.clone(),
         );
         self.pages.request.start(ui.ctx(), svc.runtime, async move {
-            server.works(&kind, &query, next.as_deref()).await
+            server
+                .works_filtered(&kind, &query, &tag, next.as_deref())
+                .await
         });
     }
 }
 
-fn empty_library(ui: &mut egui::Ui, svc: Services<'_>, kind: &WorkType) {
-    let (title, note) = match kind.id.as_str() {
-        "cd_album" => (
-            "尚未收录专辑",
-            "在网页作品库中添加专辑并关联本地副本，即可在这里浏览和播放音轨。",
-        ),
-        "asmr" => (
-            "尚未收录音声作品",
-            "在网页作品库中添加音声作品并关联本地副本，即可在这里按目录收听。",
-        ),
-        "radio" => (
-            "尚未收录电台节目",
-            "在网页作品库中添加节目并关联本地录音，即可在这里收听。",
-        ),
-        _ => (
-            "此作品库暂时为空。",
-            "在网页作品库中添加作品并关联本地副本，即可在这里播放。",
-        ),
+fn empty_library(ui: &mut egui::Ui, kind: &WorkType) {
+    let title = match kind.id.as_str() {
+        "cd_album" => "尚未收录专辑",
+        "asmr" => "尚未收录音声作品",
+        "radio" => "尚未收录电台节目",
+        _ => "此作品库暂时为空。",
     };
-    if gallery::message(
-        ui,
-        gallery::type_icon(kind),
-        tr(title),
-        tr(note),
-        Some(tr("打开网页作品库")),
-    ) {
-        let mut query = url::form_urlencoded::Serializer::new(String::new());
-        query.append_pair("contentType", &kind.id);
-        ui.ctx().open_url(egui::OpenUrl::new_tab(format!(
-            "{}/#/works?{}",
-            svc.server.info.endpoint,
-            query.finish()
-        )));
+    gallery::message(ui, gallery::type_icon(kind), tr(title), "", None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_new_works_navigate_on_save() {
+        let mut works = Works {
+            kind: "asmr".into(),
+            tag: "voice".into(),
+            ..Default::default()
+        };
+        works.saved("asmr", "edited", false);
+        assert!(works.detail.is_none());
+        assert_eq!(works.tag, "voice");
+        works.saved("asmr", "new", true);
+        assert_eq!(works.detail.as_ref().unwrap().id(), "new");
+        works.saved("asmr", "elsewhere", false);
+        assert_eq!(works.detail.as_ref().unwrap().id(), "new");
+        works.saved("radio", "new-radio", true);
+        assert_eq!(works.kind, "radio");
+        assert_eq!(works.detail.as_ref().unwrap().id(), "new-radio");
     }
 }
 
@@ -199,6 +219,15 @@ pub(super) struct History {
 }
 
 impl History {
+    pub(super) fn saved(&mut self, kind: &str, id: &str) {
+        if self.kind == kind {
+            self.data = Resource::default();
+            if let Some(detail) = &mut self.detail {
+                detail.saved(id);
+            }
+        }
+    }
+
     pub(super) fn open(&mut self, kind: &str, id: &str) {
         *self = Self {
             kind: kind.into(),

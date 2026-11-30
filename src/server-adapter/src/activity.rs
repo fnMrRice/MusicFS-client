@@ -192,6 +192,7 @@ mod tests {
             origin,
             client: reqwest::Client::new(),
             image_client: crate::covers::image_client().unwrap(),
+            scraper_image_hosts: Arc::default(),
             album_artwork_client: reqwest::Client::new(),
             cookies,
             active: Arc::new(AtomicBool::new(true)),

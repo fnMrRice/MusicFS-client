@@ -3,6 +3,30 @@ use crate::ui::settings::sources::api::list;
 use std::time::Duration;
 
 #[test]
+fn cd_draft_additions_inherit_scan_and_watch_settings_and_submit_only_the_roots() {
+    let config: Config = serde_json::from_value(json!({"revision":"r1","roots":[{"id":"existing","name":"Old"}],
+        "importOptions":{"importDefaults":{"recursive":false,"importLyrics":false,"importArtwork":false,
+          "skipHidden":true,"respectNoMedia":true,"excludePatterns":["tmp/**"]}}})).unwrap();
+    let mut editor = Editor::cd_draft(config, false);
+    assert!(!editor.scan_after_save);
+    editor
+        .selected
+        .push(("new".into(), "Discs".into(), "/approved/dump".into()));
+    let body = editor.body();
+    assert_eq!(
+        body,
+        json!({"musicRoots":[{"id":"existing","name":"Old"},{"id":"new","name":"Discs","path":"/approved/dump"}]})
+    );
+    editor.options.skip_hidden = false;
+    let preserved = &editor.body()["musicRoots"][1]["importDefaults"];
+    assert_eq!(preserved["skipHidden"], false);
+    assert_eq!(preserved["recursive"], false);
+    assert_eq!(preserved["importLyrics"], false);
+    assert_eq!(preserved["importArtwork"], false);
+    assert_eq!(preserved["excludePatterns"], json!(["tmp/**"]));
+}
+
+#[test]
 fn additions_preserve_existing_root_bindings_and_import_defaults() {
     let config: Config = serde_json::from_value(json!({"revision":"r",
         "roots":[{"id":"old","name":"Original","importDefaults":{"recursive":false,"maxDepth":0}}],

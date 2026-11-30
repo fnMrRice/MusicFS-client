@@ -74,6 +74,7 @@ fn messages() -> &'static Catalog {
         for source in [
             include_str!("login_translations.json"),
             include_str!("work_translations.json"),
+            include_str!("cd_album_translations.json"),
             include_str!("search_translations.json"),
             include_str!("playlist_translations.json"),
             include_str!("playlist_local_translations.json"),

@@ -72,12 +72,24 @@ fn track_row(
 ) -> egui::Response {
     let (full, response) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+    let version = track
+        .version_name
+        .as_deref()
+        .or(track.forced_source_track_id.as_deref())
+        .or_else(|| {
+            track
+                .source_track_id
+                .as_deref()
+                .filter(|_| track.source_only)
+        })
+        .unwrap_or(tr("跟随曲目默认来源"));
     let artists = track.artists.join(" / ");
-    let label = if artists.is_empty() {
-        track.title.clone()
+    let details = if artists.is_empty() {
+        version.to_owned()
     } else {
-        format!("{} · {artists}", track.title)
+        format!("{artists} · {version}")
     };
+    let label = format!("{} · {details}", track.title);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, current, &label)
     });
@@ -152,7 +164,7 @@ fn track_row(
     } else {
         style::text(dark)
     };
-    let title_y = row.center().y - if artists.is_empty() { 0. } else { 8. };
+    let title_y = row.center().y - 8.;
     let title_font = if current {
         style::bold(ui, 14.)
     } else {
@@ -166,16 +178,14 @@ fn track_row(
         title_font,
         title_color,
     );
-    if !artists.is_empty() {
-        text_line(
-            ui,
-            &artists,
-            egui::pos2(left, row.center().y + 10.),
-            right,
-            FontId::proportional(12.),
-            muted,
-        );
-    }
+    text_line(
+        ui,
+        &details,
+        egui::pos2(left, row.center().y + 10.),
+        right,
+        FontId::proportional(12.),
+        muted,
+    );
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(label)

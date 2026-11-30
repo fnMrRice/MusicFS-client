@@ -32,7 +32,7 @@ pub struct Source {
     #[serde(skip)]
     plugin: Option<Plugin>,
     #[serde(skip_serializing)]
-    account_id: Option<String>,
+    pub account_id: Option<String>,
     #[serde(skip)]
     pub can_play_online: bool,
     pub items: Vec<Recommendation>,

@@ -31,6 +31,9 @@ fn folder_recording_controls_dispatch_only_their_source_row_at_each_width() {
         ("Last", "available"),
     ]
     .map(|(title, state)| Recording {
+        source: musicfs_server_adapter::folders::RecordingSource {
+            track_id: title.into(),
+        },
         source_track_id: title.into(),
         provider_instance_id: "local".into(),
         display_name: format!("{title}.flac"),

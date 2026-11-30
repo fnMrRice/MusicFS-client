@@ -27,11 +27,7 @@ impl Catalog {
             && !self.tracks.busy()
             && self.tracks.error.is_none()
             && (self.tracks.next.is_some()
-                || self
-                    .tracks
-                    .items
-                    .iter()
-                    .any(|t| t.playable_source_id().is_some()));
+                || self.tracks.items.iter().any(|t| t.default_playable()));
         let play = style::primary(ui, tr("播放全部"), ready).clicked();
         let append = style::add_button(ui, ready, egui::Button::new(tr("加入队列"))).clicked();
         if !play && !append {
@@ -69,9 +65,8 @@ impl Catalog {
 }
 
 pub(super) fn enqueue(svc: Services<'_>, q: Vec<QueueTrack>) -> Result<String, String> {
-    let count = q.len();
     svc.player.enqueue_many(q)?;
-    Ok(tr("已添加 {0} 首到队列").replace("{0}", &count.to_string()))
+    Ok(tr("播放队列已更新").into())
 }
 fn apply_queue(
     svc: Services<'_>,

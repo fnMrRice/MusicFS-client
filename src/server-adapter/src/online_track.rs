@@ -68,6 +68,45 @@ pub(super) fn online_id(id: &str) -> Result<&str> {
 }
 
 impl ServerSession {
+    pub async fn playlist_track_ids(
+        &self,
+        instance: &str,
+        account: &str,
+        entries: &[TrackInfo],
+    ) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct RegisteredTrack {
+            track_id: String,
+        }
+        #[derive(Deserialize)]
+        struct RegisteredPage {
+            items: Vec<RegisteredTrack>,
+        }
+        let url = self.url(&format!(
+            "online-instances/{}/playlist-track-sources",
+            check_id(instance)?
+        ));
+        let mut ids = Vec::with_capacity(entries.len());
+        for chunk in entries.chunks(50) {
+            let external = chunk
+                .iter()
+                .map(|entry| online_id(&entry.external_id))
+                .collect::<Result<Vec<_>>>()?;
+            let body = serde_json::json!({ "accountId": account, "externalIds": external });
+            let page: RegisteredPage =
+                decode(self.send(Method::POST, url.clone(), Some(&body)).await?).await?;
+            if page.items.len() != chunk.len() {
+                return Err("Invalid registered playlist track count.".into());
+            }
+            for item in page.items {
+                check_id(&item.track_id)?;
+                ids.push(item.track_id);
+            }
+        }
+        Ok(ids)
+    }
+
     pub async fn resolve_online_track(
         &self,
         instance: &str,

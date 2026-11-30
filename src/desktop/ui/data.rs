@@ -190,6 +190,12 @@ pub enum CategoryTab {
     Folder,
 }
 
+pub struct CreditLink {
+    pub tab: CategoryTab,
+    pub id: String,
+    pub name: String,
+}
+
 impl CategoryTab {
     pub fn label(self) -> &'static str {
         match self {
@@ -268,19 +274,53 @@ impl TrackQuery {
 }
 
 pub fn queue_track(track: &Track) -> Option<QueueTrack> {
-    track.playable_source_id()?;
+    queue_version(track, None)
+}
+
+pub fn queue_version(track: &Track, version: Option<&str>) -> Option<QueueTrack> {
+    let group = track.sources.as_ref()?;
+    let source = match version {
+        Some(id) => group.choices().find(|s| s.source_track_id == id)?,
+        None => &group.default,
+    };
+    if source.availability != "available" {
+        return None;
+    }
     Some(QueueTrack {
         id: track.id.clone(),
         source_only: false,
         title: track.title.clone(),
         artists: track.artists.clone(),
         album: track.album.clone(),
-        source_track_id: track.playable_source_id().map(str::to_owned),
-        forced_source_track_id: track.forced_source_track_id.clone(),
-        duration_ms: track.source().and_then(|s| s.duration_ms),
-        cover_object_id: track.cover().map(str::to_owned),
-        online_cover_path: track.online_cover().map(str::to_owned),
+        source_track_id: version.map(str::to_owned),
+        forced_source_track_id: version.map(str::to_owned),
+        version_name: version.map(|_| source.display_name.clone()),
+        duration_ms: source.duration_ms,
+        cover_object_id: track
+            .cover_object_id
+            .clone()
+            .or_else(|| source.cover_object_id.clone()),
+        online_cover_path: source
+            .online_cover_path
+            .clone()
+            .or_else(|| track.online_cover().map(str::to_owned)),
     })
+}
+
+pub(crate) fn online_playlist_track(id: String, entry: TrackInfo) -> QueueTrack {
+    QueueTrack {
+        id,
+        source_only: false,
+        title: entry.title,
+        artists: entry.artists,
+        album: entry.album,
+        source_track_id: None,
+        forced_source_track_id: None,
+        version_name: None,
+        duration_ms: entry.duration_ms,
+        cover_object_id: None,
+        online_cover_path: entry.cover_url,
+    }
 }
 
 pub(crate) async fn resolve_online_queue_track(
@@ -291,18 +331,20 @@ pub(crate) async fn resolve_online_queue_track(
     let source = server
         .resolve_online_track(instance, &entry.external_id)
         .await?;
-    Ok(online_queue_track(source, entry))
+    let id = server.track_id_for_source(&source.source_track_id).await?;
+    Ok(online_queue_track(id, source, entry))
 }
 
-fn online_queue_track(source: ResolvedOnlineTrack, entry: TrackInfo) -> QueueTrack {
+fn online_queue_track(id: String, source: ResolvedOnlineTrack, entry: TrackInfo) -> QueueTrack {
     QueueTrack {
-        id: source.source_track_id.clone(),
-        source_only: true,
+        id,
+        source_only: false,
         title: source.title.unwrap_or(entry.title),
         artists: source.artists.unwrap_or(entry.artists),
         album: source.album.or(entry.album),
+        version_name: None,
+        forced_source_track_id: Some(source.source_track_id.clone()),
         source_track_id: Some(source.source_track_id),
-        forced_source_track_id: None,
         duration_ms: source.duration_ms.or(entry.duration_ms),
         cover_object_id: source.cover_object_id,
         online_cover_path: source.online_cover_path.or(entry.cover_url),
@@ -310,22 +352,7 @@ fn online_queue_track(source: ResolvedOnlineTrack, entry: TrackInfo) -> QueueTra
 }
 
 pub fn play_row(player: &Player, rows: &[Track], index: usize) -> Result<(), String> {
-    play_row_version(player, rows, index, None)
-}
-pub fn play_row_version(
-    player: &Player,
-    rows: &[Track],
-    index: usize,
-    explicit: Option<String>,
-) -> Result<(), String> {
-    let mut selected = rows.get(index).ok_or("Invalid track row.")?.clone();
-    if explicit.is_some() {
-        selected.forced_source_track_id = explicit;
-    }
-    let item = queue_track(&selected).ok_or(tr("此曲目暂无可用音源。"))?;
-    let mut queue: Vec<_> = rows[..index].iter().filter_map(queue_track).collect();
-    let start = queue.len();
-    queue.push(item);
-    queue.extend(rows[index + 1..].iter().filter_map(queue_track));
-    player.set_queue(queue, start).map(|_| ())
+    let selected = rows.get(index).ok_or("Invalid track row.")?;
+    let item = queue_track(selected).ok_or(tr("此曲目暂无可用音源。"))?;
+    player.play_track(item).map(|_| ())
 }

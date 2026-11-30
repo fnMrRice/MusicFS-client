@@ -145,6 +145,15 @@ pub(super) struct LocalTracks {
 }
 
 impl LocalTracks {
+    pub fn refresh_sources(&mut self, visible: &mut Vec<Track>, updated: &Track) {
+        for row in visible.iter_mut().chain(self.original.iter_mut().flatten()) {
+            if row.id == updated.id {
+                row.sources.clone_from(&updated.sources);
+            }
+        }
+        self.sort(visible);
+    }
+
     pub fn reset_pages(&mut self) {
         self.original = None;
         self.numbers.clear();

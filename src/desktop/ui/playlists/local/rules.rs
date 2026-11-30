@@ -97,7 +97,7 @@ impl Rules {
                                             .as_ref()
                                             .is_some_and(|(row, _)| *row == index);
                                         let arrow = if open { "chevron-up" } else { "chevron" };
-                                        if icons::button(ui, arrow, tr("编辑曲目来源"), 24., 14.)
+                                        if icons::button(ui, arrow, tr("编辑曲目"), 24., 14.)
                                             .clicked()
                                         {
                                             change = Some(Change::Inspect(index));

@@ -1,6 +1,6 @@
 mod cards;
 use super::playlist_detail::Detail;
-use super::{resource::Resource, QueueSelection};
+use super::{resource::Resource, BrowseAction};
 use crate::{
     i18n::tr,
     ui::{style, Artwork, Services},
@@ -24,7 +24,7 @@ impl Recommendations {
         ui: &mut egui::Ui,
         svc: Services<'_>,
         artwork: &mut Artwork,
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         artwork.poll(ui.ctx());
         if let Some(detail) = &mut self.selected {
             if style::button(ui, tr("‹  返回推荐")).clicked() {

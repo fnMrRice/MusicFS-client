@@ -14,7 +14,7 @@ pub(super) enum Action {
 }
 pub(super) enum RowEvent {
     Action(Action, bool),
-    Credit(CategoryTab, String, String),
+    Credit(crate::ui::CreditLink),
 }
 
 pub(super) fn show(
@@ -27,12 +27,11 @@ pub(super) fn show(
     i: usize,
     number: usize,
     favorites: bool,
-    links: bool,
     active: Option<&str>,
     status: Status,
 ) -> Option<RowEvent> {
     let t = &data.tracks.items[i];
-    let playable = t.playable_source_id().is_some();
+    let playable = t.default_playable();
     let current = active.is_some()
         && (t
             .source()
@@ -66,7 +65,6 @@ pub(super) fn show(
     data.artwork
         .paint(ui, cover, svc, t.cover().or_else(|| t.online_cover()));
     let count = t.sources.as_ref().map_or(0, |g| g.choices().count());
-    let artist_names = t.artists.join(" / ");
     let name = if t.title.is_empty() {
         t.source().map_or("—", |s| s.display_name.as_str())
     } else {
@@ -124,25 +122,19 @@ pub(super) fn show(
         ui,
         artist,
         &t.artist_credits,
-        if artist_names.is_empty() {
-            "—"
-        } else {
-            &artist_names
-        },
-        links,
+        &t.artists,
         CategoryTab::Artist,
     ) {
-        result = Some(nav);
+        result = Some(RowEvent::Credit(nav));
     }
     if let Some(nav) = credit(
         ui,
         album,
         &t.album_credits,
-        t.album.as_deref().unwrap_or("—"),
-        links,
+        t.album.as_slice(),
         CategoryTab::Album,
     ) {
-        result = Some(nav);
+        result = Some(RowEvent::Credit(nav));
     }
     let source = t.source();
     let provider_name = source.map_or("—", |s| data.providers.label(&s.provider_instance_id));
@@ -221,7 +213,7 @@ pub(super) fn show(
                         .matching
                         .selected_tracks()
                         .iter()
-                        .any(|r| r.playable_source_id().is_some()));
+                        .any(|r| r.default_playable()));
             for (action, label, enabled) in [
                 (Action::Play, tr("播放"), group_can_play),
                 (Action::Next, tr("下一首播放"), group_can_play),

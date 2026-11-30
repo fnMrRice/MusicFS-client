@@ -44,7 +44,7 @@ async fn manages_empty_and_aggregated_playlists() {
         .unwrap();
     let rules = vec![
         json!({"kind":"playlist","targetId":other.playlist_id,"entries":[]}),
-        json!({"kind":"local","entries":[{"source":{"trackId":track.id,"forcedSourceTrackId":source}}]}),
+        json!({"kind":"local","entries":[{"source":{"trackId":track.id,"sourceTrackId":null,"remoteSourceId":null}}]}),
     ];
     let operation = key();
     for _ in 0..2 {
@@ -68,12 +68,8 @@ async fn manages_empty_and_aggregated_playlists() {
         .await
         .unwrap();
     assert_eq!(resolved[0].title, track.title);
-    assert_eq!(
-        resolved[0].forced_source_track_id.as_deref(),
-        Some(source.as_str())
-    );
+    assert!(resolved[0].forced_source_track_id.is_none());
     rules.swap(0, 1);
-    rules[0]["entries"][0]["source"]["forcedSourceTrackId"] = serde_json::Value::Null;
     let stale = session
         .save_playlist_rules(
             Some((&playlist.id, playlist.rule_revision)),

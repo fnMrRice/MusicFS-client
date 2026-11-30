@@ -53,6 +53,19 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    pub(super) fn poll_versions(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
+        match self.versions.poll(ui, svc) {
+            Some(versions::Refresh::Track(track)) => {
+                self.cache = Default::default();
+                self.playlist
+                    .refresh_sources(&mut self.tracks.items, &track);
+            }
+            Some(versions::Refresh::Catalog) => self.invalidate_library(),
+            None => return,
+        }
+        ui.ctx().request_repaint();
+    }
+
     pub(super) fn rebuild_playlist_view(&mut self) {
         self.playlist.rebuild(&mut self.tracks.items);
         self.matching.clear_selection();
@@ -78,8 +91,14 @@ impl Catalog {
     }
     pub fn open_credit(&mut self, tab: CategoryTab, id: String, name: String) {
         self.select_tab(tab);
+        if id.is_empty() {
+            self.unscraped_only = false;
+            self.list_draft = name.clone();
+            self.list_query = name;
+        } else {
+            self.category = Some((id, name));
+        }
         self.select_categories();
-        self.category = Some((id, name));
     }
 
     pub fn library(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<TrackQuery> {

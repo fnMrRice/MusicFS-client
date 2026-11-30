@@ -1,7 +1,7 @@
 use super::{more, Management};
 use crate::ui::style::ComboBoxMotion;
 use crate::{
-    browse::{playlist_cards, OnlinePlaylistDetail, QueueSelection},
+    browse::{playlist_cards, BrowseAction, OnlinePlaylistDetail},
     i18n::{language_tags, tr},
     icons,
     ui::{data::Pages, navigation::SourcePlaylist, style, Artwork, Services},
@@ -11,7 +11,7 @@ use musicfs_server_adapter::{online_playlists::OnlineSource, Playlist};
 
 #[derive(Default)]
 pub(in crate::ui) struct Outcome {
-    pub play: Option<QueueSelection>,
+    pub action: Option<BrowseAction>,
     pub settings: bool,
     pub more_local: bool,
 }
@@ -111,6 +111,7 @@ impl Management {
             if let Some(id) = self.resolved.value.take() {
                 self.detail = Some(OnlinePlaylistDetail::new(
                     &current.instance_id,
+                    current.account_id.as_deref().unwrap_or_default(),
                     &id,
                     None,
                     current.available("stream.resolve"),
@@ -167,6 +168,7 @@ impl Management {
                         let p = &account.items[i];
                         self.detail = Some(OnlinePlaylistDetail::new(
                             &current.instance_id,
+                            current.account_id.as_deref().unwrap_or_default(),
                             &p.external_id,
                             p.cover_url.clone(),
                             current.available("stream.resolve"),
@@ -218,6 +220,7 @@ impl Management {
             self.clear_selection();
             self.detail = Some(OnlinePlaylistDetail::new(
                 &key.instance,
+                source.account_id.as_deref().unwrap_or_default(),
                 &key.external,
                 self.known(key).and_then(|p| p.cover_url.clone()),
                 source.available("stream.resolve"),
@@ -244,7 +247,7 @@ impl Management {
                 .iter()
                 .any(|p| p.external_id == external && p.writable)
         });
-        outcome.play = detail.show(ui, svc, art, |ui, playlist| {
+        outcome.action = detail.show(ui, svc, art, |ui, playlist| {
             if current.available("playlist.observe") && current.import_account().is_some() {
                 let (label, enabled) = self.operations.import_button(current, &external);
                 if style::primary(ui, label, enabled).clicked() {

@@ -319,8 +319,7 @@ fn library_toolbar_fits_the_viewport_and_saves_bulk_references() {
             .into_iter()
             .find(|t| t.playable_source_id().is_some())
             .unwrap();
-        let pin = t.playable_source_id().unwrap().to_owned();
-        let refs = vec![(t.id.clone(), None), (t.id.clone(), Some(pin.clone()))];
+        let refs = vec![t.id.clone()];
         let name = uuid::Uuid::new_v4().to_string();
         let key = uuid::Uuid::new_v4().to_string();
         for _ in 0..2 {
@@ -337,9 +336,9 @@ fn library_toolbar_fits_the_viewport_and_saves_bulk_references() {
             .await
             .unwrap();
         let entries = detail["bindings"][0]["entries"].as_array().unwrap();
-        assert_eq!(entries.len(), 2);
+        assert_eq!(entries.len(), 1);
         assert!(entries[0]["source"]["forcedSourceTrackId"].is_null());
-        assert_eq!(entries[1]["source"]["forcedSourceTrackId"], pin);
+        assert_eq!(entries[0]["source"]["trackId"], t.id);
         server.logout().await.unwrap();
     });
 }

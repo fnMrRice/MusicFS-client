@@ -38,7 +38,7 @@ impl SourceGroup {
     }
 }
 
-// 曲目 ID 指向目录资料，固定的来源 ID 只影响本次播放、收藏或歌单引用。
+// 曲目 ID 指向目录资料。播放历史记录实际来源，收藏和歌单跟随曲目的默认版本。
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Track {
@@ -57,6 +57,12 @@ pub struct Track {
 }
 
 impl Track {
+    pub fn default_playable(&self) -> bool {
+        self.sources
+            .as_ref()
+            .is_some_and(|group| group.default.availability == "available")
+    }
+
     pub fn source(&self) -> Option<&SourceVersion> {
         let group = self.sources.as_ref()?;
         match &self.forced_source_track_id {

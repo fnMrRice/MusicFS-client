@@ -1,9 +1,8 @@
 use crate::ui::style;
-use crate::ui::style::ComboBoxMotion;
 use crate::{i18n::tr, task::Task, ui::data::Services};
 use eframe::egui;
 use musicfs_server_adapter::Track;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 const PAGE: usize = 8;
 
@@ -55,9 +54,9 @@ impl Entries {
         };
         let mut removed = None;
         let mut changed = false;
-        for (index, entry) in entries.iter_mut().take(end).enumerate() {
+        for (index, entry) in entries.iter().take(end).enumerate() {
             let track = self.tracks.get(index);
-            let source = &mut entry["source"];
+            let source = &entry["source"];
             let title = track
                 .map(|t| t.title.as_str())
                 .or_else(|| {
@@ -79,39 +78,6 @@ impl Entries {
                     }
                 });
             });
-            if source["trackId"].is_string() {
-                if let Some(group) = track.and_then(|t| t.sources.as_ref()) {
-                    let current = source["forcedSourceTrackId"].as_str();
-                    let label = current
-                        .map(|id| {
-                            group
-                                .choices()
-                                .find(|v| v.source_track_id == id)
-                                .map_or(id, |v| v.display_name.as_str())
-                        })
-                        .unwrap_or(tr("跟随曲目默认来源"));
-                    let mut pin = current.map(str::to_owned);
-                    egui::ComboBox::from_id_salt(("entry-source", index))
-                        .width(270.)
-                        .truncate()
-                        .selected_text(label)
-                        .show_animated(ui, |ui| {
-                            style::selectable_value(ui, &mut pin, None, tr("跟随曲目默认来源"));
-                            for version in group.choices() {
-                                style::selectable_value(
-                                    ui,
-                                    &mut pin,
-                                    Some(version.source_track_id.clone()),
-                                    &version.display_name,
-                                );
-                            }
-                        });
-                    if pin.as_deref() != current {
-                        source["forcedSourceTrackId"] = json!(pin);
-                        changed = true;
-                    }
-                }
-            }
             ui.separator();
         }
         if let Some(index) = removed {

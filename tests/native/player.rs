@@ -16,6 +16,7 @@ pub(crate) fn track(id: &str) -> Track {
         artists: vec![],
         album: None,
         source_track_id: Some(id.into()),
+        version_name: None,
         forced_source_track_id: None,
         cover_object_id: None,
         online_cover_path: None,

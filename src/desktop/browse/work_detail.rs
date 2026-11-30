@@ -1,4 +1,4 @@
-use super::{resource::Resource, work_gallery as gallery, QueueSelection};
+use super::{resource::Resource, work_gallery as gallery, BrowseAction};
 use crate::ui::style::ComboBoxMotion;
 use crate::{
     i18n::tr,
@@ -41,7 +41,7 @@ impl Detail {
         svc: Services<'_>,
         artwork: &mut Artwork,
         kind: &WorkType,
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         self.data.poll();
         if !self.data.started {
             self.load(ui, svc);
@@ -169,33 +169,37 @@ fn duration(ms: Option<u64>) -> String {
         .unwrap_or_else(|| "—".into())
 }
 
-fn group_queue(nodes: &[&AudioNode], selected: Option<&str>) -> Option<QueueSelection> {
+fn group_queue(nodes: &[&AudioNode], selected: Option<&str>) -> Option<BrowseAction> {
     let mut tracks = Vec::new();
-    let mut index = None;
     for node in nodes {
         let Some(source) = &node.source_track_id else {
             continue;
         };
-        if selected == Some(node.id.as_str()) {
-            index = Some(tracks.len());
+        if selected.is_some_and(|id| id != node.id) {
+            continue;
         }
-        tracks.push(Track {
+        let track = Track {
             id: source.clone(),
             source_only: true,
             title: node.title.clone(),
             artists: node.artists.clone(),
             album: node.album.clone(),
             source_track_id: Some(source.clone()),
+            version_name: None,
             forced_source_track_id: None,
             duration_ms: node.duration_ms,
             cover_object_id: node.cover_object_id.clone(),
             online_cover_path: None,
-        });
+        };
+        if selected.is_some() {
+            return Some(BrowseAction::Play(track));
+        }
+        tracks.push(track);
     }
     if tracks.is_empty() {
         return None;
     }
-    Some((tracks, if selected.is_some() { index? } else { 0 }))
+    Some(BrowseAction::PlayAll(tracks))
 }
 
 fn show_audio(
@@ -203,7 +207,7 @@ fn show_audio(
     pack: &PackageAudio,
     svc: Services<'_>,
     artwork: &mut Artwork,
-) -> Option<QueueSelection> {
+) -> Option<BrowseAction> {
     if pack.audio.is_empty() {
         gallery::message(ui, "music", tr("此副本暂无音轨。"), "", None);
         return None;

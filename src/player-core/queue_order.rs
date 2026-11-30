@@ -31,21 +31,8 @@ impl QueueOrder {
         }
     }
 
-    pub fn insert(&mut self, at: usize, count: usize, priority: bool, state: &PlayerSnapshot) {
-        // 插队后仍须按原队列条目找回上一首、下一首和本轮未播项。
-        if at < state.queue.len() {
-            for index in self
-                .history
-                .iter_mut()
-                .chain(&mut self.forward)
-                .chain(&mut self.priority)
-                .chain(&mut self.remaining)
-            {
-                if *index >= at {
-                    *index += count;
-                }
-            }
-        }
+    pub fn append(&mut self, count: usize, priority: bool, state: &PlayerSnapshot) {
+        let at = state.queue.len();
         if state.playback_mode == PlaybackMode::Shuffle {
             self.remaining.extend(at..at + count);
         }
@@ -53,6 +40,22 @@ impl QueueOrder {
             for index in (at..at + count).rev() {
                 self.priority.push_front(index);
             }
+        }
+    }
+
+    pub fn move_next(&mut self, positions: &[usize], next: std::ops::Range<usize>) {
+        for index in self
+            .history
+            .iter_mut()
+            .chain(&mut self.forward)
+            .chain(&mut self.priority)
+            .chain(&mut self.remaining)
+        {
+            *index = positions[*index];
+        }
+        self.priority.retain(|index| !next.contains(index));
+        for index in next.rev() {
+            self.priority.push_front(index);
         }
     }
 

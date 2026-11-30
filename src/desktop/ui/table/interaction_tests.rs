@@ -78,12 +78,12 @@ fn frame(ctx: &Context, events: Vec<Event>, enabled: bool) -> (TreeUpdate, Click
                     id: "artist-42".into(),
                     name: "Artist".into(),
                 }],
-                "Artist",
-                true,
+                &[],
                 CategoryTab::Artist,
             );
-            if let Some(RowEvent::Credit(CategoryTab::Artist, id, _)) = credit_event {
-                clicks.artist = Some(id);
+            if let Some(link) = credit_event {
+                assert!(link.tab == CategoryTab::Artist);
+                clicks.artist = Some(link.id);
             }
         });
     });
@@ -290,7 +290,6 @@ fn single_source_row_expands_and_collapses() {
                             0,
                             1,
                             false,
-                            true,
                             None,
                             Status::Idle,
                         ) {

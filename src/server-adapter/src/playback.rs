@@ -113,7 +113,6 @@ impl ServerSession {
         forced_source_track_id: Option<&str>,
         mimes: &[&str],
     ) -> Result<StreamLease> {
-        check_id(source_track_id)?;
         if let Some(id) = forced_source_track_id {
             check_id(id)?;
         }
@@ -121,7 +120,7 @@ impl ServerSession {
             if forced_source_track_id.is_some() {
                 return Err("Unexpected forced source without a library track.".into());
             }
-            source_track_id.to_owned()
+            check_id(source_track_id)?.to_owned()
         } else {
             self.playback_source(track_id, forced_source_track_id)
                 .await?

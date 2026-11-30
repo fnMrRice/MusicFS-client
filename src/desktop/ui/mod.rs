@@ -56,12 +56,12 @@ pub(crate) use artwork::Artwork;
 pub(crate) use catalog::card_grid;
 use catalog::Catalog;
 use data::Pages;
-pub(crate) use data::{resolve_online_queue_track, Services};
+pub(crate) use data::{online_playlist_track, resolve_online_queue_track, CreditLink, Services};
 use eframe::egui;
 use musicfs_player_core::{FadeSettings, PlaybackMode, PlayerCommand};
 use musicfs_server_adapter::Playlist;
 use navigation::Screen;
-pub(crate) use table::online_tracks;
+pub(crate) use table::{online_tracks, OnlineRowAction};
 
 // 在当前滚动容器里为列表末尾留出位置，短列表和滚动到底部时都会触发续页。
 pub(crate) fn page_end_visible(ui: &mut egui::Ui) -> bool {

@@ -7,7 +7,7 @@ mod row;
 mod view;
 mod widgets;
 
-pub(crate) use online::online_tracks;
+pub(crate) use online::{online_tracks, OnlineRowAction};
 
 use super::{
     actions::Actions,
@@ -42,20 +42,16 @@ pub fn tracks(
     lists: &[Playlist],
     active_source: Option<&str>,
     status: Status,
-) {
+) -> Option<crate::ui::CreditLink> {
     let table_width = view::width(ui);
     data.sync(ui, svc, &query);
     data.artwork.poll(ui.ctx());
     data.providers.sync(ui, svc);
     if data.table_toolbar(ui, svc, actions, &query, lists) {
         ui.ctx().request_repaint();
-        return;
+        return None;
     }
-    if data.versions.poll(ui, svc, actions) {
-        data.invalidate_library();
-        ui.ctx().request_repaint();
-        return;
-    }
+    data.poll_versions(ui, svc);
     if let Some(error) = data.tracks.error.as_ref() {
         ui.colored_label(ui.visuals().error_fg_color, error);
         if style::button(ui, tr("重试加载曲目")).clicked() {
@@ -66,7 +62,7 @@ pub fn tracks(
         if !data.tracks.busy() && data.tracks.error.is_none() {
             if data.tracks.next.is_some() {
                 data.more(ui, svc);
-                return;
+                return None;
             }
             let label = match &query {
                 _ if query.is_playlist() && data.playlist.tools.searching() => {
@@ -92,7 +88,7 @@ pub fn tracks(
                 ui.weak(label);
             });
         }
-        return;
+        return None;
     }
     let library = matches!(
         query,
@@ -146,7 +142,6 @@ pub fn tracks(
                         i,
                         number,
                         favorites,
-                        library,
                         active_source,
                         status,
                     ) {
@@ -164,7 +159,6 @@ pub fn tracks(
                         &data.providers,
                         can_match.then_some(&mut data.matching),
                         actions,
-                        lists,
                     );
                 }
                 Line::More => {
@@ -181,10 +175,11 @@ pub fn tracks(
         data.rebuild_playlist_view();
         ui.ctx().request_repaint();
     } else if let Some((i, event)) = event {
-        apply(ui, svc, data, actions, lists, i, event, favorites);
+        return apply(ui, svc, data, actions, lists, i, event, favorites);
     } else if more {
         data.more(ui, svc);
     }
+    None
 }
 
 fn apply(
@@ -196,13 +191,9 @@ fn apply(
     i: usize,
     event: RowEvent,
     favorites: bool,
-) {
+) -> Option<crate::ui::CreditLink> {
     let (action, multi) = match event {
-        RowEvent::Credit(tab, id, name) => {
-            data.open_credit(tab, id, name);
-            ui.ctx().request_repaint();
-            return;
-        }
+        RowEvent::Credit(link) => return Some(link),
         RowEvent::Action(action, multi) => (action, multi),
     };
     let track = &data.tracks.items[i];
@@ -254,4 +245,5 @@ fn apply(
     if let Err(e) = result {
         actions.notice = Some((e, true));
     }
+    None
 }

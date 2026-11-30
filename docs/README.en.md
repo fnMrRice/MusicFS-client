@@ -19,7 +19,7 @@ On Windows, hover over MusicFS on the taskbar. Use the buttons below the window 
 
 ## Library and settings
 
-- A song can have multiple source recordings. You can audition a version, set a preferred source or pin a favorite or playlist entry to one version. An unpinned entry follows the default source. Playing a file in the folder browser uses that file's source.
+- Playing a song follows its current default source. Expand its source versions to play a specific version now or next, or set and clear a manual default. Different versions of the same song appear separately in the queue. Playlists store songs. Playing a file in the folder browser uses that file's source.
 - Review duplicate recording candidates, link or exclude sources, or apply a bulk matching rule. When merging tracks within an album, choose a primary track and resolve titles, aliases, artist credits, genre, year, rating and cover individually.
 - Browse the work types enabled by the server, including CD albums, ASMR and radio. Open a work to see its files and tracks. Recommendations show playlist covers grouped by source and offer refresh and history where supported. Sign in to NetEase Cloud Music to open **Daily songs** in the current recommendations. Add songs to a playlist and publish a snapshot from its detail page.
 - You can configure import rules, directory watching, album scraper priority and server plugins. Online providers can offer QR sign-in or anonymous lookup. For Apple Music, the app opens MusicFS Web on the same server in your system browser. Sign in there with the same MusicFS server to authorize MusicKit.

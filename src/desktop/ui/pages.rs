@@ -50,7 +50,7 @@ impl SignedUi {
                             )
                         })
                         .inner;
-                    self.play_request(svc, q);
+                    self.browse_action(svc, q);
                     return;
                 }
                 TrackQuery::History
@@ -62,12 +62,16 @@ impl SignedUi {
             Screen::SourcePlaylist(key) => {
                 self.playlist_operations(ui, svc);
                 let outcome = self.playlists.source_detail(
-                    ui, svc, &mut self.catalog.artwork, &self.lists, &key,
+                    ui,
+                    svc,
+                    &mut self.catalog.artwork,
+                    &self.lists,
+                    &key,
                 );
                 if outcome.more_local {
                     self.load_lists(ui.ctx(), svc);
                 }
-                self.play_request(svc, outcome.play);
+                self.browse_action(svc, outcome.action);
                 return;
             }
             Screen::Playlist(id) => {
@@ -115,18 +119,18 @@ impl SignedUi {
                 let q = self
                     .browse
                     .recommendations(ui, svc, &mut self.catalog.artwork);
-                self.play_request(svc, q);
+                self.browse_action(svc, q);
                 return;
             }
             Screen::Works(id) => {
                 let q = self.browse.works(ui, svc, &mut self.catalog.artwork, &id);
-                self.play_request(svc, q);
+                self.browse_action(svc, q);
                 return;
             }
             Screen::Settings => return,
         };
         let source = self.player.current_source_id();
-        table::tracks(
+        if let Some(link) = table::tracks(
             ui,
             svc,
             &mut self.catalog,
@@ -135,15 +139,32 @@ impl SignedUi {
             &self.lists.items,
             source,
             self.player.status(),
-        );
+        ) {
+            self.open_credit(link);
+        }
     }
-    pub(super) fn play_request(
+    fn open_credit(&mut self, link: crate::ui::CreditLink) {
+        self.navigate(Screen::Library);
+        self.catalog.open_credit(link.tab, link.id, link.name);
+    }
+
+    pub(super) fn browse_action(
         &mut self,
         svc: Services<'_>,
-        request: Option<(Vec<musicfs_player_core::Track>, usize)>,
+        request: Option<crate::browse::BrowseAction>,
     ) {
-        if let Some((tracks, index)) = request {
-            if let Err(error) = svc.player.set_queue(tracks, index) {
+        use crate::browse::BrowseAction;
+        if let Some(request) = request {
+            let result = match request {
+                BrowseAction::OpenCredit(link) => {
+                    self.open_credit(link);
+                    return;
+                }
+                BrowseAction::Play(track) => svc.player.play_track(track).map(|_| ()),
+                BrowseAction::Next(track) => svc.player.play_next(track),
+                BrowseAction::PlayAll(tracks) => svc.player.set_queue(tracks, 0).map(|_| ()),
+            };
+            if let Err(error) = result {
                 self.actions.notice = Some((error, true));
             }
         }

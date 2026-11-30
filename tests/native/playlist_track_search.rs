@@ -18,7 +18,7 @@ async fn fixture() -> (ServerSession, Receiver<(String, Option<String>)>) {
         } else {
             "Other title"
         };
-        json!({"trackId":id,"title":title,"artists":[{"name":"Performer"}],"albums":[{"name":"Fixture album"}],
+        json!({"trackId":id,"title":title,"artists":[{"artistId":"a1","name":"Performer"},{"artistId":"a2","name":"Duet"}],"albums":[{"albumId":"album-1","name":"Fixture album"}],
             "selectedSource":{"sourceTrackId":id,"providerInstanceId":"files","displayName":title,"availability":"available","durationMs":185000}})
     };
     let session = super::http_fixture::session(move |url| match url.path() {
@@ -98,7 +98,7 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut detail =
-            OnlinePlaylistDetail::new("test", "remote", None, false, "Test source".into());
+            OnlinePlaylistDetail::new("test", "", "remote", None, false, "Test source".into());
         let mut frame = |events: Vec<Event>| {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -212,7 +212,6 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
             )]
         );
         if !online {
-            let before = player.snapshot().unwrap().queue.len();
             let enqueue = tree
                 .nodes
                 .iter()
@@ -225,8 +224,9 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
                 data: None,
             })]);
             let queued = player.snapshot().unwrap();
-            assert_eq!(queued.queue.len(), before + 1);
-            assert_eq!(queued.queue[before].id, "song-50");
+            assert_eq!(queued.queue.len(), 1);
+            assert_eq!(queued.queue[0].id, "song-50");
+            assert!(queued.queue[0].forced_source_track_id.is_none());
             frame(vec![Event::AccessKitActionRequest(ActionRequest {
                 action: Action::Focus,
                 target: *edit,
@@ -332,6 +332,73 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
             assert_eq!(signed.catalog.tracks.items.len(), 51);
             assert_eq!(signed.catalog.tracks.items.last().unwrap().id, "song-50");
         }
+    }
+}
+
+#[test]
+fn playlist_credits_open_the_library_and_each_performer_has_its_own_link() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (server, _requests) = runtime.block_on(fixture());
+    let activity = server.listen_activity(|| {});
+    let player = Player::new(|_| Err("Unexpected playback".into())).unwrap();
+    let svc = Services {
+        runtime: runtime.handle(),
+        activity: &activity,
+        server: &server,
+        player: &player,
+    };
+    for (label, id, tab) in [
+        ("Performer", "a1", data::CategoryTab::Artist),
+        ("Duet", "a2", data::CategoryTab::Artist),
+        ("Fixture album", "album-1", data::CategoryTab::Album),
+    ] {
+        let mut signed = SignedUi::default();
+        let playlist = Screen::Playlist("local".into());
+        signed.set_screen(playlist.clone());
+        signed.lists.items.push(serde_json::from_value(json!({
+            "playlistId":"local","name":"Local","snapshotRevision":1,"ruleRevision":1,"stale":false
+        })).unwrap());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut frame = |events| {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1600., 600.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| signed.page(ui, svc));
+                },
+            )
+            .platform_output
+            .accesskit_update
+            .unwrap()
+        };
+        let link = |tree: &TreeUpdate| {
+            tree.nodes
+                .iter()
+                .find(|(_, node)| node.role() == Role::Link && node.label() == Some(label))
+                .map(|(id, _)| *id)
+        };
+        let tree = wait(&mut frame, |tree| link(tree).is_some());
+        frame(vec![Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target: link(&tree).unwrap(),
+            data: None,
+        })]);
+        assert!(signed.screen == Screen::Library);
+        assert!(signed.catalog.tabs == tab);
+        assert_eq!(
+            signed.catalog.category.as_ref(),
+            Some(&(id.into(), label.into()))
+        );
+        signed.back(true);
+        assert!(signed.screen == playlist);
+        assert!(player.snapshot().unwrap().queue.is_empty());
     }
 }
 

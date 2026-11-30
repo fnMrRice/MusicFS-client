@@ -18,7 +18,12 @@ use self::{
     works::{History, Works},
 };
 
-pub type QueueSelection = (Vec<Track>, usize);
+pub enum BrowseAction {
+    Play(Track),
+    Next(Track),
+    PlayAll(Vec<Track>),
+    OpenCredit(crate::ui::CreditLink),
+}
 
 #[derive(Default)]
 pub struct BrowseUi {
@@ -59,7 +64,7 @@ impl BrowseUi {
         ui: &mut egui::Ui,
         svc: crate::ui::Services<'_>,
         artwork: &mut crate::ui::Artwork,
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         self.recommendations.show(ui, svc, artwork)
     }
 
@@ -69,7 +74,7 @@ impl BrowseUi {
         svc: crate::ui::Services<'_>,
         artwork: &mut crate::ui::Artwork,
         type_id: &str,
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         let kind = self
             .types
             .value
@@ -85,7 +90,7 @@ impl BrowseUi {
         svc: crate::ui::Services<'_>,
         artwork: &mut crate::ui::Artwork,
         type_id: &str,
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         let kind = self
             .types
             .value

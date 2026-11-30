@@ -37,7 +37,7 @@ impl Search {
         if self.resolved.poll() {
             let (track, play) = self.resolved.value.take().unwrap();
             let result = if play {
-                svc.player.set_queue(vec![track], 0)
+                svc.player.play_track(track)
             } else {
                 svc.player.enqueue(track)
             };

@@ -1,7 +1,7 @@
 use super::{
     resource::{Pages, Resource},
     work_detail::Detail,
-    work_gallery as gallery, QueueSelection,
+    work_gallery as gallery, BrowseAction,
 };
 use crate::{
     i18n::tr,
@@ -27,7 +27,7 @@ impl Works {
         svc: Services<'_>,
         artwork: &mut Artwork,
         kind: &WorkType,
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         if self.kind != kind.id {
             *self = Self {
                 kind: kind.id.clone(),
@@ -198,7 +198,7 @@ impl History {
         svc: Services<'_>,
         artwork: &mut Artwork,
         kind: &WorkType,
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         if self.kind != kind.id {
             *self = Self {
                 kind: kind.id.clone(),

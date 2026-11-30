@@ -1,4 +1,4 @@
-use super::{row::RowEvent, *};
+use super::*;
 use crate::icons;
 use egui::{pos2, vec2, Align, Color32, Layout, Rect, Response, RichText, Sense, UiBuilder, Vec2};
 use musicfs_player_core::Status;
@@ -82,22 +82,28 @@ pub(super) fn credit(
     ui: &mut egui::Ui,
     rect: Rect,
     credits: &[TrackCredit],
-    fallback: &str,
-    links: bool,
+    names: &[String],
     tab: CategoryTab,
-) -> Option<RowEvent> {
+) -> Option<crate::ui::CreditLink> {
     if rect.width() < 1. {
         return None;
     }
-    if !links || credits.is_empty() {
-        label(
-            ui,
-            rect,
-            tab.label(),
-            fallback,
-            ui.visuals().text_color(),
-            13.,
-        );
+    let fallback: Vec<_>;
+    let credits = if credits.is_empty() {
+        fallback = names
+            .iter()
+            .filter(|name| !name.trim().is_empty())
+            .map(|name| TrackCredit {
+                id: String::new(),
+                name: name.clone(),
+            })
+            .collect();
+        &fallback[..]
+    } else {
+        credits
+    };
+    if credits.is_empty() {
+        label(ui, rect, tab.label(), "—", ui.visuals().text_color(), 13.);
         return None;
     }
     let mut child = contents(ui, rect.shrink2(vec2(8., 0.)), tab.label());
@@ -133,8 +139,7 @@ pub(super) fn credit(
             egui::PopupCloseBehavior::CloseOnClick,
             |ui| {
                 for c in credits {
-                    if style::add_button(ui, !c.id.is_empty(), egui::Button::new(&c.name)).clicked()
-                    {
+                    if style::button(ui, &c.name).clicked() {
                         chosen = Some(c);
                     }
                 }
@@ -147,9 +152,7 @@ pub(super) fn credit(
                 child.label(" / ");
             }
             let text = RichText::new(&c.name).size(13.);
-            if c.id.is_empty() {
-                child.add(egui::Label::new(text).truncate());
-            } else if style::link(&mut child, text.underline())
+            if style::link(&mut child, text.underline())
                 .on_hover_text(&c.name)
                 .clicked()
             {
@@ -157,7 +160,11 @@ pub(super) fn credit(
             }
         }
     }
-    chosen.map(|c| RowEvent::Credit(tab, c.id.clone(), c.name.clone()))
+    chosen.map(|c| crate::ui::CreditLink {
+        tab,
+        id: c.id.clone(),
+        name: c.name.clone(),
+    })
 }
 
 pub(super) fn playback_indicator(ui: &mut egui::Ui, r: Rect, status: Status, number: usize) {

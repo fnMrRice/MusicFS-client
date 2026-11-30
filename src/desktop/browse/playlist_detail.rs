@@ -1,4 +1,4 @@
-use super::{resource::Resource, QueueSelection};
+use super::{resource::Resource, BrowseAction};
 use crate::{
     i18n::tr,
     ui::{
@@ -8,20 +8,26 @@ use crate::{
     },
 };
 use eframe::egui;
-use musicfs_player_core::Track;
 use musicfs_server_adapter::{
     online_playlists::OnlinePlaylist, RecommendedPlaylistDetail, TrackInfo,
 };
 use std::collections::HashSet;
 
+enum Playback {
+    Play,
+    Next,
+    All,
+}
+
 pub(crate) struct Detail {
     instance: String,
+    account: String,
     source_name: String,
     external: String,
     cover_url: Option<String>,
     can_play: bool,
     request: Resource<RecommendedPlaylistDetail>,
-    playback: Resource<Track>,
+    playback: Resource<BrowseAction>,
     details: Option<RecommendedPlaylistDetail>,
     seen: HashSet<String>,
     tools: PlaylistTools,
@@ -32,6 +38,7 @@ pub(crate) struct Detail {
 impl Detail {
     pub fn new(
         instance: &str,
+        account: &str,
         external: &str,
         cover_url: Option<String>,
         can_play: bool,
@@ -39,6 +46,7 @@ impl Detail {
     ) -> Self {
         Self {
             instance: instance.into(),
+            account: account.into(),
             source_name: if source_name.trim().is_empty() || source_name == instance {
                 tr("未知来源").to_owned()
             } else {
@@ -85,9 +93,9 @@ impl Detail {
         svc: Services<'_>,
         artwork: &mut Artwork,
         actions: impl FnOnce(&mut egui::Ui, &OnlinePlaylist),
-    ) -> Option<QueueSelection> {
+    ) -> Option<BrowseAction> {
         self.playback.poll();
-        let result = self.playback.value.take().map(|track| (vec![track], 0));
+        let result = self.playback.value.take();
         let mut first_new = None;
         if self.request.poll() {
             if let Some(mut page) = self.request.value.take() {
@@ -114,6 +122,7 @@ impl Detail {
             }
             return result;
         };
+        let mut play_all = false;
         ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(76.), egui::Sense::hover());
             if ui.is_rect_visible(rect) {
@@ -131,6 +140,15 @@ impl Detail {
             ui.vertical(|ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.heading(&detail.playlist.title);
+                    let ready = self.can_play
+                        && !self.playback.busy()
+                        && (!self.tools.active() || detail.next_cursor.is_none())
+                        && (detail.next_cursor.is_some()
+                            || detail
+                                .entries
+                                .iter()
+                                .any(|e| !e.unavailable && e.track.is_some()));
+                    play_all = crate::ui::style::primary(ui, tr("播放全部"), ready).clicked();
                     actions(ui, &detail.playlist);
                 });
                 ui.horizontal_wrapped(|ui| {
@@ -222,7 +240,32 @@ impl Detail {
             self.sort_changed = true;
             ui.ctx().request_repaint();
         }
-        let play = selected.and_then(|i| detail.entries[i].track.clone());
+        let play = match selected {
+            Some(crate::ui::OnlineRowAction::Play(i)) => detail.entries[i]
+                .track
+                .clone()
+                .map(|track| (track, Playback::Play)),
+            Some(crate::ui::OnlineRowAction::Next(i)) => detail.entries[i]
+                .track
+                .clone()
+                .map(|track| (track, Playback::Next)),
+            Some(crate::ui::OnlineRowAction::Credit(link)) => {
+                return Some(BrowseAction::OpenCredit(link))
+            }
+            None => None,
+        };
+        if play_all {
+            let entries = self
+                .order
+                .iter()
+                .filter_map(|&i| {
+                    let entry = &detail.entries[i];
+                    entry.track.clone().filter(|_| !entry.unavailable)
+                })
+                .collect();
+            self.playlist_playback(ui, svc, entries, detail.next_cursor.clone(), Playback::All);
+            return result;
+        }
         if has_more
             && (retry
                 || (!self.request.busy()
@@ -231,17 +274,63 @@ impl Detail {
         {
             self.load(ui.ctx(), svc);
         }
-        if let Some(track) = play {
-            self.play_track(ui, svc, track);
+        if let Some((track, action)) = play {
+            self.playlist_playback(ui, svc, vec![track], None, action);
         }
         result
     }
 
-    fn play_track(&mut self, ui: &egui::Ui, svc: Services<'_>, track: TrackInfo) {
+    fn playlist_playback(
+        &mut self,
+        ui: &egui::Ui,
+        svc: Services<'_>,
+        mut entries: Vec<TrackInfo>,
+        mut cursor: Option<String>,
+        action: Playback,
+    ) {
         let server = svc.server.clone();
-        let instance = self.instance.clone();
+        let (instance, account, external) = (
+            self.instance.clone(),
+            self.account.clone(),
+            self.external.clone(),
+        );
         self.playback.start(ui.ctx(), svc.runtime, async move {
-            crate::ui::resolve_online_queue_track(&server, &instance, track).await
+            let mut seen = HashSet::new();
+            while let Some(after) = cursor.take() {
+                if !seen.insert(after.clone()) {
+                    return Err(tr("服务器分页未向前推进。").into());
+                }
+                let page = server
+                    .recommendation_playlist(&instance, &external, Some(&after))
+                    .await?;
+                cursor = page.next_cursor;
+                entries.extend(
+                    page.entries
+                        .into_iter()
+                        .filter(|entry| !entry.unavailable)
+                        .filter_map(|entry| entry.track),
+                );
+            }
+            if entries.is_empty() {
+                return Err(tr("列表中没有可播放的音源。").into());
+            }
+            let ids = server
+                .playlist_track_ids(&instance, &account, &entries)
+                .await?;
+            let mut tracks = ids
+                .into_iter()
+                .zip(entries)
+                .map(|(id, entry)| crate::ui::online_playlist_track(id, entry));
+            let mut first = || {
+                tracks
+                    .next()
+                    .ok_or_else(|| "Missing registered playlist track.".to_owned())
+            };
+            match action {
+                Playback::Play => first().map(BrowseAction::Play),
+                Playback::Next => first().map(BrowseAction::Next),
+                Playback::All => Ok(BrowseAction::PlayAll(tracks.collect())),
+            }
         });
     }
 }

@@ -9,6 +9,7 @@ fn fixture() -> PlayerSnapshot {
         album: Some("Album".into()),
         source_only: false,
         source_track_id: None,
+        version_name: None,
         forced_source_track_id: None,
         cover_object_id: None,
         online_cover_path: None,

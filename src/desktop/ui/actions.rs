@@ -23,12 +23,11 @@ enum Change {
 }
 struct Editor {
     track: Track,
-    other_refs: Vec<(String, Option<String>)>,
+    other_refs: Vec<String>,
     prepared: Option<serde_json::Value>,
-    pin: Option<String>,
     target_id: Option<String>,
     name: String,
-    retry: Option<(Target, Option<String>, String)>,
+    retry: Option<(Target, String)>,
 }
 
 #[derive(Default)]
@@ -59,13 +58,14 @@ impl Actions {
             return;
         };
         if !self.busy() && tracks.iter().all(|it| !it.unresolved) {
+            let mut seen = std::collections::HashSet::from([track.id.as_str()]);
             self.editor = Some(Editor {
-                pin: track.forced_source_track_id.clone(),
                 prepared: None,
                 track: track.clone(),
                 other_refs: others
                     .iter()
-                    .map(|t| (t.id.clone(), t.forced_source_track_id.clone()))
+                    .filter(|t| seen.insert(t.id.as_str()))
+                    .map(|t| t.id.clone())
                     .collect(),
                 target_id: lists.first().map(|p| p.id.clone()),
                 name: String::new(),
@@ -93,14 +93,14 @@ impl Actions {
             .filter(|t| {
                 self.favorites.contains(&t.id, false) == Some(false) && seen.insert(t.id.as_str())
             })
-            .map(|t| (t.id.clone(), t.forced_source_track_id.clone()))
+            .map(|t| t.id.clone())
             .collect();
         let server = svc.server.clone();
         self.notice = None;
         self.pending = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
             let mut written = Vec::new();
-            for (id, pin) in refs {
-                if let Err(e) = server.favorite_version(&id, pin.as_deref()).await {
+            for id in refs {
+                if let Err(e) = server.set_favorite(&id, true).await {
                     return Ok(Change::Favorites(written, Some(e)));
                 }
                 written.push(id);
@@ -225,40 +225,6 @@ impl Actions {
                 }
                 ui.separator();
                 ui.add_enabled_ui(!busy && ed.prepared.is_none(), |ui| {
-                    if ed.other_refs.is_empty() {
-                        egui::ComboBox::from_label(tr("播放来源"))
-                            .selected_text(
-                                ed.pin
-                                    .as_deref()
-                                    .and_then(|pin| {
-                                        ed.track
-                                            .sources
-                                            .as_ref()?
-                                            .choices()
-                                            .find(|v| v.source_track_id == pin)
-                                            .map(|v| v.display_name.as_str())
-                                    })
-                                    .unwrap_or(tr("跟随曲目默认来源")),
-                            )
-                            .show_animated(ui, |ui| {
-                                style::selectable_value(
-                                    ui,
-                                    &mut ed.pin,
-                                    None,
-                                    tr("跟随曲目默认来源"),
-                                );
-                                if let Some(group) = &ed.track.sources {
-                                    for v in group.choices() {
-                                        style::selectable_value(
-                                            ui,
-                                            &mut ed.pin,
-                                            Some(v.source_track_id.clone()),
-                                            &v.display_name,
-                                        );
-                                    }
-                                }
-                            });
-                    }
                     let existing = lists
                         .items
                         .iter()
@@ -324,7 +290,7 @@ impl Actions {
                         let target = ed
                             .prepared
                             .as_ref()
-                            .and_then(|_| ed.retry.as_ref().map(|(target, _, _)| target.clone()))
+                            .and_then(|_| ed.retry.as_ref().map(|(target, _)| target.clone()))
                             .or_else(|| {
                                 existing.map(|p| Target::Existing(p.id.clone(), p.rule_revision))
                             })
@@ -332,11 +298,11 @@ impl Actions {
                         let key = ed
                             .retry
                             .as_ref()
-                            .filter(|(t, pin, _)| *t == target && *pin == ed.pin)
-                            .map(|(_, _, k)| k.clone())
+                            .filter(|(t, _)| *t == target)
+                            .map(|(_, k)| k.clone())
                             .unwrap_or_else(|| Uuid::new_v4().to_string());
-                        ed.retry = Some((target.clone(), ed.pin.clone(), key.clone()));
-                        let mut refs = vec![(ed.track.id.clone(), ed.pin.clone())];
+                        ed.retry = Some((target.clone(), key.clone()));
+                        let mut refs = vec![ed.track.id.clone()];
                         refs.extend(ed.other_refs.iter().cloned());
                         apply = Some((target, key, refs, ed.prepared.take()));
                     }

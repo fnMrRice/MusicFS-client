@@ -106,9 +106,9 @@ fn sidebar_lists_and_opens_account_playlists_without_importing() {
                     {"position":3,"externalTrackId":"sample-track","track":{"externalId":"sample-track","title":"Sample song","artists":["Sample artist"]}}
             ]})
         }
-        "/api/v1/online-instances/netease/tracks/sample-track/resolve" => {
-            record.send("resolve").unwrap();
-            json!({"sourceTrackId":"resolved","providerInstanceId":"netease","assetId":"asset","availability":"available"})
+        "/api/v1/online-instances/netease/playlist-track-sources" => {
+            record.send("register").unwrap();
+            json!({"items":[{"trackId":"canonical","sourceTrackId":"resolved"}]})
         }
         "/api/v1/online-instances/offline/playlists" => panic!("Requested offline account"),
         _ => json!({"items":[]}),
@@ -233,15 +233,13 @@ fn sidebar_lists_and_opens_account_playlists_without_importing() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(8));
     }
-    assert_eq!(
-        player.snapshot().unwrap().queue[0]
-            .source_track_id
-            .as_deref(),
-        Some("resolved")
-    );
+    assert_eq!(player.snapshot().unwrap().queue[0].id, "canonical");
+    assert!(player.snapshot().unwrap().queue[0]
+        .forced_source_track_id
+        .is_none());
     assert_eq!(
         calls.try_iter().collect::<Vec<_>>(),
-        ["first", "second", "detail", "resolve"]
+        ["first", "second", "detail", "register"]
     );
     // 即使两个账号拥有外部编号相同的歌单，历史路由也不能打开切换后的账号数据。
     swapped.store(true, Ordering::SeqCst);

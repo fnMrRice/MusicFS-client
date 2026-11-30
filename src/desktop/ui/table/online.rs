@@ -1,15 +1,23 @@
+use super::CategoryTab;
 use super::{
     header,
     layout::Columns,
     time, view,
-    widgets::{label, title_control, TitleControl},
+    widgets::{contents, credit, label, title_control, TitleControl},
 };
+use crate::ui::CreditLink;
 use crate::{
     i18n::tr,
     ui::{playlist_tracks::Order, style},
 };
 use eframe::egui;
 use musicfs_server_adapter::RecommendedPlaylistDetail;
+
+pub(crate) enum OnlineRowAction {
+    Play(usize),
+    Next(usize),
+    Credit(CreditLink),
+}
 
 pub(crate) fn online_tracks(
     ui: &mut egui::Ui,
@@ -21,8 +29,8 @@ pub(crate) fn online_tracks(
     can_play: bool,
     has_more: bool,
     mut paint_cover: impl FnMut(&egui::Ui, egui::Rect, Option<&str>),
-) -> (Option<usize>, bool, Option<Order>) {
-    let mut play = None;
+) -> (Option<OnlineRowAction>, bool, Option<Order>) {
+    let mut action = None;
     let mut more_visible = false;
     let mut sort_column = None;
     let width = view::width(ui);
@@ -45,7 +53,8 @@ pub(crate) fn online_tracks(
             let track = entry.track.as_ref();
             let playable = can_play && !entry.unavailable && track.is_some();
             let row = view::row_background(ui, rect, false);
-            let [_, number, title, artist, album, source, _, duration, _] = columns.cells(rect);
+            let [_, number, title, artist, album, source, _, duration, buttons] =
+                columns.cells(rect);
             let fg = ui.visuals().text_color();
             let muted = style::muted(ui.visuals().dark_mode);
             label(
@@ -61,7 +70,6 @@ pub(crate) fn online_tracks(
             paint_cover(ui, cover, track.and_then(|t| t.cover_url.as_deref()));
             let track_title = track.map(|t| t.title.as_str()).filter(|s| !s.is_empty());
             let artists = track.map(|t| t.artists.join(" / ")).unwrap_or_default();
-            let album_name = track.and_then(|t| t.album.as_deref()).unwrap_or("—");
             let compact_detail = if columns.artist == 0. && !artists.is_empty() {
                 artists.as_str()
             } else if columns.provider == 0. {
@@ -92,17 +100,25 @@ pub(crate) fn online_tracks(
                 &tr("播放 {0}").replace("{0}", name),
             );
             if playable && (button.clicked() || row.double_clicked()) {
-                play = Some(index);
+                action = Some(OnlineRowAction::Play(index));
             }
-            label(
-                ui,
-                artist,
-                "artist",
-                if artists.is_empty() { "—" } else { &artists },
-                fg,
-                13.,
-            );
-            label(ui, album, "album", album_name, fg, 13.);
+            let mut bar = contents(ui, buttons, "actions");
+            if bar
+                .add_enabled_ui(playable, |ui| {
+                    crate::icons::button(ui, "next", tr("下一首播放"), 38., 18.)
+                })
+                .inner
+                .clicked()
+            {
+                action = Some(OnlineRowAction::Next(index));
+            }
+            let names = track.map_or(&[][..], |t| t.artists.as_slice());
+            let albums = track.map_or(&[][..], |t| t.album.as_slice());
+            let artist_link = credit(ui, artist, &[], names, CategoryTab::Artist);
+            let album_link = credit(ui, album, &[], albums, CategoryTab::Album);
+            if let Some(link) = artist_link.or(album_link) {
+                action = Some(OnlineRowAction::Credit(link));
+            }
             label(ui, source, "provider", source_name, fg, 13.);
             label(
                 ui,
@@ -114,5 +130,5 @@ pub(crate) fn online_tracks(
             );
         },
     );
-    (play, more_visible, sort_column)
+    (action, more_visible, sort_column)
 }

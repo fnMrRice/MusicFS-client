@@ -53,8 +53,7 @@ fn natural_end_and_manual_skips_follow_the_selected_mode() {
 
 #[test]
 fn shuffle_visits_every_queue_entry_and_retraces_history_after_an_insertion() {
-    // 重复录音也是不同的队列条目。
-    let mut actor = queue(&["a", "b", "a", "c", "d"], 2, PlaybackMode::Shuffle);
+    let mut actor = queue(&["a", "b", "e", "c", "d"], 2, PlaybackMode::Shuffle);
     let initial = 2;
     assert!(!actor.presentation().has_previous);
     let mut visited = HashSet::from([initial]);
@@ -137,6 +136,53 @@ fn play_next_wins_over_repetition_and_clear_keeps_the_preference() {
         .unwrap();
     assert!(!actor.snapshot().can_previous);
     actor.command(PlayerCommand::Next).unwrap();
+    assert_eq!(actor.state.index, Some(0));
+}
+
+#[test]
+fn queue_identity_and_next_preserve_distinct_versions_and_current_playback() {
+    let mut actor = queue(&["song", "current", "last"], 1, PlaybackMode::Sequence);
+    let version = |id: &str, source: &str| {
+        let mut t = track(id);
+        t.forced_source_track_id = Some(source.into());
+        t
+    };
+    let live = version("song", "live");
+    let other = version("second", "live");
+    actor
+        .enqueue(vec![live.clone(), live.clone(), other.clone()], false)
+        .unwrap();
+    assert_eq!(actor.state.queue.len(), 5);
+    let playing = actor.generation;
+    actor
+        .enqueue(vec![track("song"), live.clone(), track("current")], true)
+        .unwrap();
+    assert_eq!(actor.state.index, Some(0));
+    assert_eq!(actor.generation, playing);
+    let keys: Vec<_> = actor.state.queue.iter().map(Track::queue_key).collect();
+    assert_eq!(
+        keys,
+        [
+            ("current", None),
+            ("song", None),
+            ("song", Some("live")),
+            ("last", None),
+            ("second", Some("live"))
+        ]
+    );
+    actor.advance(true).unwrap();
+    assert_eq!(actor.state.index, Some(1));
+    actor.advance(true).unwrap();
+    assert_eq!(actor.state.index, Some(2));
+    actor.play_track(live.clone()).unwrap();
+    assert_eq!(actor.state.queue.len(), 5);
+    assert_eq!(actor.state.index, Some(2));
+    actor.play_track(version("song", "studio")).unwrap();
+    assert_eq!(actor.state.queue.len(), 6);
+    actor
+        .replace_queue(vec![live.clone(), track("song"), other, live], 3)
+        .unwrap();
+    assert_eq!(actor.state.queue.len(), 3);
     assert_eq!(actor.state.index, Some(0));
 }
 

@@ -95,12 +95,23 @@ pub struct Track {
     pub album: Option<String>,
     pub source_track_id: Option<String>,
     pub forced_source_track_id: Option<String>,
+    pub version_name: Option<String>,
     pub cover_object_id: Option<String>,
     pub online_cover_path: Option<String>,
     pub duration_ms: Option<u64>,
 }
 
 impl Track {
+    // 曲目级引用的版本为 0（None），具体来源使用服务端的稳定标识。
+    pub(crate) fn queue_key(&self) -> (&str, Option<&str>) {
+        let version = if self.source_only {
+            self.source_track_id.as_deref()
+        } else {
+            self.forced_source_track_id.as_deref()
+        };
+        (&self.id, version)
+    }
+
     pub fn cover(&self) -> Option<&str> {
         self.cover_object_id
             .as_deref()
@@ -187,6 +198,7 @@ pub enum PlayerCommand {
 
 enum Operation {
     Snapshot,
+    PlayTrack(Track),
     Enqueue { tracks: Vec<Track>, next: bool },
     Queue(Vec<Track>, usize),
     Command(PlayerCommand),
@@ -255,6 +267,10 @@ impl Player {
     pub fn set_queue(&self, tracks: Vec<Track>, start_index: usize) -> Reply {
         self.request(Operation::Queue(tracks, start_index))
     }
+    pub fn play_track(&self, track: Track) -> Reply {
+        self.request(Operation::PlayTrack(track))
+    }
+
     pub fn enqueue(&self, track: Track) -> Reply {
         self.enqueue_many(vec![track])
     }

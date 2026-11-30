@@ -1,14 +1,8 @@
 use super::{check_id, Result, ServerSession};
 use serde_json::{json, Value};
 
-fn reference(track_id: &str, pin: Option<&str>) -> Result<Value> {
-    check_id(track_id)?;
-    if let Some(id) = pin {
-        check_id(id)?;
-    }
-    Ok(
-        json!({"source":{"trackId":track_id,"forcedSourceTrackId":pin,"sourceTrackId":null,"remoteSourceId":null}}),
-    )
+fn reference(track_id: &str) -> Result<Value> {
+    Ok(json!({"source":{"trackId":check_id(track_id)?,"sourceTrackId":null,"remoteSourceId":null}}))
 }
 impl ServerSession {
     pub async fn add_track_reference(
@@ -16,17 +10,16 @@ impl ServerSession {
         target: Option<(&str, u64)>,
         name: &str,
         track_id: &str,
-        pin: Option<&str>,
         key: &str,
     ) -> Result<()> {
-        let refs = [(track_id.to_owned(), pin.map(str::to_owned))];
+        let refs = [track_id.to_owned()];
         self.add_track_references(target, name, &refs, key).await
     }
     pub async fn add_track_references(
         &self,
         target: Option<(&str, u64)>,
         name: &str,
-        tracks: &[(String, Option<String>)],
+        tracks: &[String],
         key: &str,
     ) -> Result<()> {
         let body = self.prepare_track_references(target, name, tracks).await?;
@@ -37,14 +30,14 @@ impl ServerSession {
         &self,
         target: Option<(&str, u64)>,
         name: &str,
-        tracks: &[(String, Option<String>)],
+        tracks: &[String],
     ) -> Result<Value> {
         if tracks.is_empty() {
             return Err("The track selection is empty.".into());
         }
         let entries = tracks
             .iter()
-            .map(|(id, pin)| reference(id, pin.as_deref()))
+            .map(|id| reference(id))
             .collect::<Result<Vec<_>>>()?;
         let binding = json!({"kind":"local","entries":entries});
         let Some((id, revision)) = target else {
@@ -77,19 +70,6 @@ impl ServerSession {
             .await?;
         Ok(())
     }
-    pub async fn favorite_version(&self, track_id: &str, pin: Option<&str>) -> Result<()> {
-        if let Some(id) = pin {
-            check_id(id)?;
-        }
-        self.settings_json(
-            "PUT",
-            &format!("/library/favorites/{}", check_id(track_id)?),
-            Some(&json!({"forcedSourceTrackId":pin})),
-            &[],
-        )
-        .await?;
-        Ok(())
-    }
     pub async fn matching_revision(&self) -> Result<u64> {
         self.settings_json("GET", "/matching/revision", None, &[])
             .await?["revision"]
@@ -102,7 +82,7 @@ impl ServerSession {
         source: Option<&str>,
         revision: u64,
         key: &str,
-    ) -> Result<()> {
+    ) -> Result<u64> {
         let body = json!({"recordingId":check_id(recording)?,"sourceTrackId":source.map(check_id).transpose()?,"expectedRevision":revision});
         self.settings_json(
             "POST",
@@ -110,20 +90,19 @@ impl ServerSession {
             Some(&body),
             &[("Idempotency-Key", key)],
         )
-        .await?;
-        Ok(())
+        .await?["revision"]
+            .as_u64()
+            .ok_or_else(|| "Invalid matching revision.".into())
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn song_references_only_pin_an_explicit_version() {
-        let automatic = reference("song", None).unwrap();
-        let pinned = reference("song", Some("live")).unwrap();
-        assert!(automatic["source"]["forcedSourceTrackId"].is_null());
-        assert_eq!(pinned["source"]["trackId"], "song");
-        assert_eq!(pinned["source"]["forcedSourceTrackId"], "live");
-        assert!(pinned["source"]["sourceTrackId"].is_null());
+    fn playlist_references_contain_only_the_track() {
+        assert_eq!(
+            reference("song").unwrap(),
+            json!({"source":{"trackId":"song","sourceTrackId":null,"remoteSourceId":null}})
+        );
     }
 }

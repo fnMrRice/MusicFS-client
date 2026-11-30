@@ -48,7 +48,6 @@ struct CollectionEntry {
 struct Reference {
     track_id: Option<String>,
     source_track_id: Option<String>,
-    forced_source_track_id: Option<String>,
     remote_source_id: Option<String>,
 }
 #[derive(Deserialize)]
@@ -81,19 +80,24 @@ impl ServerSession {
         Ok(track.track_id)
     }
 
-    pub(crate) async fn playback_source(
-        &self,
-        track_id: &str,
-        forced: Option<&str>,
-    ) -> Result<String> {
+    pub async fn library_track(&self, track_id: &str) -> Result<Track> {
         let track: MusicTrack = self
             .get(self.url(&format!("library/tracks/{}", check_id(track_id)?)))
             .await?;
         if track.track_id != track_id {
             return Err("Invalid MusicFS track response.".into());
         }
+        Ok(track.into_track(None))
+    }
+
+    pub(crate) async fn playback_source(
+        &self,
+        track_id: &str,
+        forced: Option<&str>,
+    ) -> Result<String> {
+        let mut track = self.library_track(track_id).await?;
+        track.forced_source_track_id = forced.map(str::to_owned);
         track
-            .into_track(forced.map(str::to_owned))
             .playable_source_id()
             .map(str::to_owned)
             .ok_or_else(|| "No playable source for this track.".into())
@@ -266,12 +270,6 @@ impl ServerSession {
         } else {
             None
         };
-        let forced = r.forced_source_track_id.or_else(|| {
-            r.track_id
-                .is_none()
-                .then(|| r.source_track_id.clone())
-                .flatten()
-        });
         if let Some(url) = target {
             self.ensure_active()?;
             let reply = self
@@ -283,7 +281,7 @@ impl ServerSession {
                 .map_err(|_| "Unable to read playlist entry.")?;
             self.ensure_active()?;
             if !matches!(reply.status().as_u16(), 403 | 404) {
-                return Ok(decode::<MusicTrack>(reply).await?.into_track(forced));
+                return Ok(decode::<MusicTrack>(reply).await?.into_track(None));
             }
         }
         let id = r
@@ -294,7 +292,6 @@ impl ServerSession {
         Ok(Track {
             title: id.clone(),
             id,
-            forced_source_track_id: forced,
             unresolved: true,
             ..Track::default()
         })

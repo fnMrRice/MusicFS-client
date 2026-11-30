@@ -209,7 +209,7 @@ impl Catalog {
                 ui.strong(tr("已选择 {0} 项").replace("{0}", &checked.len().to_string()));
                 if style::add_button(
                     ui,
-                    checked.iter().any(|t| t.playable_source_id().is_some()),
+                    checked.iter().any(|t| t.default_playable()),
                     egui::Button::new(tr("加入队列")),
                 )
                 .clicked()

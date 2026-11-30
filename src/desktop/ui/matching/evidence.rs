@@ -11,6 +11,7 @@ use std::collections::HashSet;
 #[serde(rename_all = "camelCase")]
 pub(super) struct Evidence {
     pub source_track_id: String,
+    track_id: Option<String>,
     pub provider_instance_id: String,
     pub display_name: String,
     pub recording_id: Option<String>,
@@ -28,6 +29,7 @@ impl Evidence {
     pub fn version(track: &Track, source: &SourceVersion) -> Self {
         Self {
             source_track_id: source.source_track_id.clone(),
+            track_id: Some(track.id.clone()),
             provider_instance_id: source.provider_instance_id.clone(),
             display_name: source.display_name.clone(),
             recording_id: track.sources.as_ref().and_then(|g| g.recording_id.clone()),
@@ -82,18 +84,25 @@ impl Evidence {
             .clicked()
             {
                 let track = QueueTrack {
-                    id: self.source_track_id.clone(),
-                    source_only: true,
+                    id: self
+                        .track_id
+                        .clone()
+                        .unwrap_or_else(|| self.source_track_id.clone()),
+                    source_only: self.track_id.is_none(),
                     title: title.into(),
                     artists: self.artists.clone().unwrap_or_default(),
                     album: self.album.clone(),
                     source_track_id: Some(self.source_track_id.clone()),
-                    forced_source_track_id: None,
+                    version_name: Some(self.display_name.clone()),
+                    forced_source_track_id: self
+                        .track_id
+                        .as_ref()
+                        .map(|_| self.source_track_id.clone()),
                     duration_ms: self.duration_ms,
                     cover_object_id: self.cover_object_id.clone(),
                     online_cover_path: self.online_cover_path.clone(),
                 };
-                *error = svc.player.set_queue(vec![track], 0).err();
+                *error = svc.player.play_track(track).err();
             }
         });
     }

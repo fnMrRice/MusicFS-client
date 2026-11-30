@@ -27,6 +27,7 @@ pub(super) fn show(
     let playlist = &source.items[index].playlist;
     Some(Detail::new(
         &source.instance_id,
+        source.account_id.as_deref().unwrap_or_default(),
         &playlist.external_id,
         playlist.cover_url.clone(),
         source.can_play_online,

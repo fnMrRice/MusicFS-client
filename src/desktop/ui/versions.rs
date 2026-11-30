@@ -1,26 +1,33 @@
 use super::super::{
     actions::Actions,
-    data::{play_row_version, Services},
+    data::{queue_version, Services},
     matching::Matching,
     style,
 };
 use super::providers::Providers;
 use crate::{i18n::tr, icons, task::Task};
 use eframe::egui;
-use musicfs_server_adapter::{Playlist, Track};
+use musicfs_server_adapter::Track;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "../../../tests/native/version_controls.rs"]
+mod tests;
+
 enum ResultKind {
     Revision(u64),
-    Default,
-    Favorite(String),
+    Default(u64, Option<Track>),
 }
+pub(super) enum Refresh {
+    Track(Track),
+    Catalog,
+}
+
 enum Choice {
     Play,
-    Favorite(bool),
+    Next,
     Default,
-    Add,
 }
 
 #[derive(Default)]
@@ -52,7 +59,7 @@ impl Versions {
         let Some(group) = &track.sources else { return };
         self.expanded
             .insert(i, (track.id.clone(), group.choices().count()));
-        if group.recording_id.is_some() && self.revision.is_none() && self.pending.is_none() {
+        if self.revision.is_none() && self.pending.is_none() {
             self.load_revision(ui, svc);
         }
     }
@@ -63,16 +70,17 @@ impl Versions {
             server.matching_revision().await.map(ResultKind::Revision)
         }));
     }
-    pub fn poll(&mut self, ui: &mut egui::Ui, svc: Services<'_>, actions: &mut Actions) -> bool {
+    pub(super) fn poll(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<Refresh> {
         if let Some(result) = self.pending.as_mut().and_then(Task::poll) {
             self.pending = None;
             match result {
                 Ok(ResultKind::Revision(r)) => self.revision = Some(r),
-                Ok(ResultKind::Favorite(id)) => {
-                    actions.favorites.record(id, true);
-                    return true;
+                Ok(ResultKind::Default(revision, track)) => {
+                    self.revision = Some(revision);
+                    self.retry = None;
+                    self.error = None;
+                    return Some(track.map_or(Refresh::Catalog, Refresh::Track));
                 }
-                Ok(ResultKind::Default) => return true,
                 Err(e) => {
                     if e.contains("HTTP 409") || e.contains("HTTP 412") {
                         self.revision = None;
@@ -93,7 +101,7 @@ impl Versions {
                 self.load_revision(ui, svc);
             }
         }
-        false
+        None
     }
     pub fn source(
         &mut self,
@@ -103,9 +111,8 @@ impl Versions {
         i: usize,
         index: usize,
         providers: &Providers,
-        mut matching: Option<&mut Matching>,
+        matching: Option<&mut Matching>,
         actions: &mut Actions,
-        lists: &[Playlist],
     ) {
         let t = &rows[i];
         let Some(group) = &t.sources else { return };
@@ -127,15 +134,8 @@ impl Versions {
         if let Some(bps) = src.bitrate_bps {
             meta.push(format!("{} kbps", bps / 1000));
         }
-        if default {
-            meta.push(
-                tr(if manual {
-                    "手动默认"
-                } else {
-                    "自动默认"
-                })
-                .into(),
-            );
+        if manual || default {
+            meta.push(tr(if manual { "默认(手动)" } else { "默认" }).into());
         }
         if selected {
             meta.push(tr("已固定").into());
@@ -146,7 +146,10 @@ impl Versions {
         let mut choice = None;
         ui.horizontal_centered(|ui| {
             ui.add_space(25.);
-            let name_w = (ui.available_width() - 96.).max(40.);
+            let menu = matching.filter(|_| group.choices().count() > 1);
+            let controls = if menu.is_some() { 4. } else { 3. };
+            let name_w =
+                (ui.available_width() - controls * (30. + ui.spacing().item_spacing.x)).max(40.);
             ui.allocate_ui_with_layout(
                 egui::vec2(name_w, 48.),
                 egui::Layout::top_down(egui::Align::Min),
@@ -169,6 +172,20 @@ impl Versions {
                     .on_hover_text(label);
                 },
             );
+            let toggle = tr(if manual {
+                "取消默认"
+            } else {
+                "设为默认版本"
+            });
+            if ui
+                .add_enabled_ui(!busy && self.revision.is_some(), |ui| {
+                    icons::selectable_button(ui, "pin", toggle, 30., 16., manual)
+                })
+                .inner
+                .clicked()
+            {
+                choice = Some(Choice::Default);
+            }
             if ui
                 .add_enabled_ui(available, |ui| {
                     icons::button(ui, "play", tr("播放此版本"), 30., 16.)
@@ -178,6 +195,18 @@ impl Versions {
             {
                 choice = Some(Choice::Play);
             }
+            if ui
+                .add_enabled_ui(available, |ui| {
+                    icons::button(ui, "next", tr("下一首播放"), 30., 16.)
+                })
+                .inner
+                .clicked()
+            {
+                choice = Some(Choice::Next);
+            }
+            let Some(manager) = menu else {
+                return;
+            };
             let more = icons::button(ui, "more", tr("更多操作"), 30., 18.);
             let popup = more.id.with("source-menu");
             if more.clicked() {
@@ -190,72 +219,27 @@ impl Versions {
                 egui::PopupCloseBehavior::CloseOnClick,
                 |ui| {
                     ui.set_min_width(146.);
-                    if style::add_button(ui, available, egui::Button::new(tr("播放此版本")))
-                        .clicked()
-                    {
-                        choice = Some(Choice::Play);
-                    }
-                    if style::button(ui, tr("加入歌单")).clicked() {
-                        choice = Some(Choice::Add);
-                    }
-                    if style::add_button(ui, !busy, egui::Button::new(tr("收藏此版本"))).clicked()
-                    {
-                        choice = Some(Choice::Favorite(true));
-                    }
-                    if style::add_button(ui, !busy, egui::Button::new(tr("收藏并跟随默认来源")))
-                        .clicked()
-                    {
-                        choice = Some(Choice::Favorite(false));
-                    }
-                    if group.recording_id.is_some()
-                        && style::add_button(
-                            ui,
-                            !busy && self.revision.is_some(),
-                            egui::Button::new(tr(if manual {
-                                "取消默认"
-                            } else {
-                                "设为默认"
-                            })),
-                        )
-                        .clicked()
-                    {
-                        choice = Some(Choice::Default);
-                    }
-                    if group.choices().count() > 1 {
-                        if let Some(manager) = matching.as_deref_mut() {
-                            manager.unlink_button(ui, src, t);
-                        }
-                    }
+                    manager.unlink_button(ui, src, t);
                 },
             );
         });
         match choice {
-            Some(Choice::Play) => {
-                if let Err(e) =
-                    play_row_version(svc.player, rows, i, Some(src.source_track_id.clone()))
-                {
-                    actions.notice = Some((e, true));
+            Some(action @ (Choice::Play | Choice::Next)) => {
+                if let Some(item) = queue_version(t, Some(&src.source_track_id)) {
+                    let result = match action {
+                        Choice::Play => svc.player.play_track(item).map(|_| ()),
+                        _ => svc.player.play_next(item),
+                    };
+                    if let Err(error) = result {
+                        actions.notice = Some((error, true));
+                    }
                 }
             }
-            Some(Choice::Add) => {
-                let mut pinned = t.clone();
-                pinned.forced_source_track_id = Some(src.source_track_id.clone());
-                actions.open(&pinned, lists);
-            }
-            Some(Choice::Favorite(pinned)) => {
-                let server = svc.server.clone();
-                let pin = pinned.then(|| src.source_track_id.clone());
-                let id = t.id.clone();
-                self.pending = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
-                    server.favorite_version(&id, pin.as_deref()).await?;
-                    Ok(ResultKind::Favorite(id))
-                }));
-            }
             Some(Choice::Default) => {
-                let (Some(revision), Some(recording)) = (self.revision, group.recording_id.clone())
-                else {
+                let Some(revision) = self.revision else {
                     return;
                 };
+                let recording = group.recording_id.clone().unwrap_or_else(|| t.id.clone());
                 let pin = (!manual).then(|| src.source_track_id.clone());
                 let key = self
                     .retry
@@ -264,12 +248,16 @@ impl Versions {
                     .map(|(_, _, _, k)| k.clone())
                     .unwrap_or_else(|| Uuid::new_v4().to_string());
                 self.retry = Some((recording.clone(), pin.clone(), revision, key.clone()));
+                let track_id = t.id.clone();
                 let server = svc.server.clone();
                 self.pending = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
-                    server
+                    let revision = server
                         .choose_default_source(&recording, pin.as_deref(), revision, &key)
                         .await?;
-                    Ok(ResultKind::Default)
+                    Ok(ResultKind::Default(
+                        revision,
+                        server.library_track(&track_id).await.ok(),
+                    ))
                 }));
             }
             None => {}

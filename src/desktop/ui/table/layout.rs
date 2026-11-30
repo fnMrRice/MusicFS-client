@@ -34,7 +34,7 @@ impl Columns {
         };
         let number = if width >= 680. { 56. } else { 42. };
         let actions = if !catalog {
-            0.
+            38.
         } else if width >= 810. {
             (width * 0.205).clamp(166., 265.)
         } else if width >= 615. {
@@ -180,7 +180,7 @@ mod tests {
                 assert!(c.title >= 100.);
             }
             let online = Columns::online(width);
-            assert_eq!((online.check, online.format, online.actions), (0., 0., 0.));
+            assert_eq!((online.check, online.format, online.actions), (0., 0., 38.));
             assert!(online.title > Columns::new(width, true).title);
         }
     }

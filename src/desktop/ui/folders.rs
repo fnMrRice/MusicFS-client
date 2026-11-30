@@ -216,11 +216,7 @@ impl Folders {
         use recordings::Action;
         let rows = &self.tracks.rows;
         self.message = match recordings::list(ui, rows, providers) {
-            Some(Action::Play(i)) => {
-                let position = rows[..i].iter().filter(|r| playable(r)).count();
-                let q = rows.iter().filter(|r| playable(r)).map(queue).collect();
-                svc.player.set_queue(q, position).err()
-            }
+            Some(Action::Play(i)) => svc.player.play_track(queue(&rows[i])).err(),
             Some(Action::Enqueue(i)) => svc.player.enqueue(queue(&rows[i])).err(),
             None => return,
         };
@@ -279,10 +275,11 @@ fn playable(t: &Recording) -> bool {
 fn queue(t: &Recording) -> Track {
     // 文件夹对应具体文件。用来源身份播放，以免曲库的默认版本选择到另一个目录。
     Track {
-        id: t.source_track_id.clone(),
-        source_only: true,
+        id: t.source.track_id.clone(),
+        source_only: false,
         source_track_id: Some(t.source_track_id.clone()),
-        forced_source_track_id: None,
+        forced_source_track_id: Some(t.source_track_id.clone()),
+        version_name: Some(t.display_name.clone()),
         title: t
             .title
             .clone()

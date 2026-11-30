@@ -1,4 +1,5 @@
 mod commands;
+mod queue;
 
 use crate::decode::{Event, Lifecycle, Worker};
 use crate::output::Output;
@@ -9,7 +10,6 @@ use crate::{
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(test)]
@@ -127,44 +127,9 @@ impl Actor {
     fn apply(&mut self, op: Operation) -> Result<(), String> {
         match op {
             Operation::Snapshot => Ok(()),
-            Operation::Enqueue { tracks, next } => {
-                if tracks.iter().any(|track| track.id.is_empty()) {
-                    return Err("Missing track identifier.".into());
-                }
-                let Some(first) = tracks.first() else {
-                    return Ok(());
-                };
-                let at = if next {
-                    self.state.index.map_or(0, |i| i + 1)
-                } else {
-                    self.state.queue.len()
-                };
-                self.order.insert(at, tracks.len(), next, &self.state);
-                if self.state.index.is_none() {
-                    self.order.select(0, &self.state);
-                    self.state.index = Some(0);
-                    self.state.duration_ms = first.duration_ms;
-                }
-                Arc::make_mut(&mut self.state.queue).splice(at..at, tracks);
-                self.update_track_tail();
-                Ok(())
-            }
-            Operation::Queue(tracks, start) => {
-                if tracks.is_empty() {
-                    return self.command(PlayerCommand::Clear);
-                }
-                if start >= tracks.len() {
-                    return Err("Queue index is out of range.".into());
-                }
-                if tracks.iter().any(|t| t.id.is_empty()) {
-                    return Err("Missing track identifier.".into());
-                }
-                self.state.queue = Arc::new(tracks);
-                self.state.index = Some(start);
-                self.order = QueueOrder::default();
-                self.order.reset_shuffle(&self.state);
-                self.start(start, false)
-            }
+            Operation::PlayTrack(track) => self.play_track(track),
+            Operation::Enqueue { tracks, next } => self.enqueue(tracks, next),
+            Operation::Queue(tracks, start) => self.replace_queue(tracks, start),
             Operation::Command(command) => self.command(command),
         }
     }

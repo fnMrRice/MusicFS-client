@@ -280,7 +280,7 @@ impl SignedUi {
                     self.settings.open_sources();
                     self.navigate(Screen::Settings);
                 }
-                self.play_request(svc, outcome.play);
+                self.browse_action(svc, outcome.action);
             }
             Tab::Imports => {
                 self.playlists.directory(ui, svc);

@@ -38,10 +38,7 @@ impl Connection {
 
 // 在播放器的加载线程打开授权的固定音频表示。设备线程只消费 PCM。
 fn load(runtime: &Handle, server: &ServerSession, track: &Track) -> Result<Media, String> {
-    let source = track
-        .source_track_id
-        .as_deref()
-        .ok_or("This track has no available source.")?;
+    let source = track.source_track_id.as_deref().unwrap_or_default();
     let lease = runtime.block_on(server.create_playback(
         if track.source_only { "" } else { &track.id },
         source,

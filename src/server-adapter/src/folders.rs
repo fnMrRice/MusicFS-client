@@ -22,6 +22,7 @@ pub struct Folder {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recording {
+    pub source: RecordingSource,
     pub source_track_id: String,
     pub provider_instance_id: String,
     pub display_name: String,
@@ -31,6 +32,12 @@ pub struct Recording {
     pub cover_object_id: Option<String>,
     pub duration_ms: Option<u64>,
     pub availability: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingSource {
+    pub track_id: String,
 }
 
 #[derive(Clone)]
@@ -115,7 +122,8 @@ impl ServerSession {
             .folder_page(provider, Some(folder), search, cursor, true)
             .await?;
         if page.items.iter().any(|t| {
-            check_id(&t.source_track_id).is_err()
+            check_id(&t.source.track_id).is_err()
+                || check_id(&t.source_track_id).is_err()
                 || t.provider_instance_id.is_empty()
                 || provider.is_some_and(|p| p != t.provider_instance_id)
         }) {

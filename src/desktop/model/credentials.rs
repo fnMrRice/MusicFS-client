@@ -19,7 +19,6 @@ const INVALID_ID: &str = "Invalid saved login identifier.";
 const INVALID_RECORD: &str = "Invalid saved login.";
 const MISSING: &str = "Saved login is unavailable. Sign in manually.";
 const WRONG_ENDPOINT: &str = "Saved login belongs to another server. Sign in manually.";
-const CHANGED_USER: &str = "The saved MusicFS account has changed. Sign in manually.";
 
 pub(crate) fn requires_new_token(error: &str) -> bool {
     matches!(
@@ -28,7 +27,6 @@ pub(crate) fn requires_new_token(error: &str) -> bool {
             | INVALID_RECORD
             | MISSING
             | WRONG_ENDPOINT
-            | CHANGED_USER
             | "The saved MusicFS server identity has changed. Sign in manually."
             | "MusicFS authentication required (HTTP 401)."
             | "Enter a valid MusicFS access token."
@@ -154,15 +152,15 @@ fn read(slot: &str) -> Result<Zeroizing<Vec<u8>>, String> {
     Ok(bytes)
 }
 fn binding(info: &SessionInfo, token: &str) -> Result<Zeroizing<String>, String> {
-    if [&info.endpoint, &info.instance_id, &info.user_name]
+    if [&info.endpoint, &info.instance_id]
         .iter()
         .any(|v| v.is_empty() || v.contains('\0'))
     {
-        return Err("Invalid saved server or account identity.".into());
+        return Err("Invalid saved server identity.".into());
     }
     Ok(Zeroizing::new(format!(
-        "{}\0{}\0{}\0{}",
-        info.endpoint, info.instance_id, info.user_name, token
+        "{}\0{}\0{}",
+        info.endpoint, info.instance_id, token
     )))
 }
 pub async fn forget(slot: String) -> Result<(), String> {
@@ -207,23 +205,20 @@ pub async fn restore(slot: String, expected_endpoint: String) -> Result<Connecti
         .await
         .map_err(|_| UNAVAILABLE)??;
     let text = std::str::from_utf8(&bytes).map_err(|_| INVALID_RECORD)?;
-    let mut fields = text.splitn(4, '\0');
-    let (Some(endpoint), Some(instance), Some(user), Some(token)) =
-        (fields.next(), fields.next(), fields.next(), fields.next())
-    else {
-        return Err(INVALID_RECORD.into());
+    let fields: Vec<_> = text.split('\0').collect();
+    // 旧凭据记录在实例标识和令牌之间还保存了账号名。
+    let (endpoint, instance, token) = match fields.as_slice() {
+        [endpoint, instance, token] | [endpoint, instance, _, token]
+            if !instance.is_empty() && !token.is_empty() =>
+        {
+            (*endpoint, *instance, *token)
+        }
+        _ => return Err(INVALID_RECORD.into()),
     };
-    if instance.is_empty() || user.is_empty() || token.is_empty() || token.contains('\0') {
-        return Err(INVALID_RECORD.into());
-    }
     if endpoint != expected_endpoint {
         return Err(WRONG_ENDPOINT.into());
     }
     let session = ServerSession::login_pinned(endpoint, token, Some(instance)).await?;
-    if session.info.user_name != user {
-        let _ = session.logout().await;
-        return Err(CHANGED_USER.into());
-    }
     let mut connection = Connection::from_session(session).await?;
     connection.saved_login = Some(slot);
     Ok(connection)

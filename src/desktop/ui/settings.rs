@@ -16,7 +16,7 @@ const SECTIONS: [&str; 7] = [
     "播放配置",
     "音效与输出",
     "外观与语言",
-    "用户",
+    "服务器连接",
     "关于",
 ];
 
@@ -83,15 +83,12 @@ impl Settings {
                 let info = &svc.server.info;
                 match self.tab {
                     0 => self.sources.show(ui, svc),
-                    1 if info.role == "admin" => {
+                    1 => {
                         self.plugins.show(ui, svc);
                         if let Some(id) = self.plugins.take_directory_request() {
                             self.sources.open_directory(id);
                             self.tab = 0;
                         }
-                    }
-                    1 => {
-                        ui.weak(tr("插件管理仅对管理员开放。"));
                     }
                     2 => self.audio.playback(ui, svc, prefs, action),
                     3 => self
@@ -121,12 +118,7 @@ impl Settings {
                         }
                     }
                     5 => {
-                        ui.label(format!(
-                            "{}   {} · {}",
-                            tr("当前账号"),
-                            info.user_name,
-                            info.role
-                        ));
+                        ui.label(&info.endpoint);
                         if style::add_button(ui, !busy, egui::Button::new(tr("退出登录"))).clicked()
                         {
                             *action = Some(HostAction::Logout);

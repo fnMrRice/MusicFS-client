@@ -16,7 +16,6 @@ pub struct TaskPage {
 #[serde(rename_all = "camelCase")]
 pub struct LibraryTask {
     pub id: String,
-    pub owner_name: String,
     pub status: String,
     pub cancellable: bool,
     pub error: Option<TaskError>,
@@ -109,20 +108,19 @@ impl TaskUpdates {
 
 #[derive(Clone)]
 pub(super) struct Subscription {
-    all: bool,
     tx: watch::Sender<Update>,
 }
 
 impl Subscription {
-    pub fn new(all: bool) -> (Self, TaskUpdates) {
+    pub fn new() -> (Self, TaskUpdates) {
         let (tx, rx) = watch::channel((0, None));
-        (Self { all, tx }, TaskUpdates { rx, sequence: 0 })
+        (Self { tx }, TaskUpdates { rx, sequence: 0 })
     }
 
     pub fn request(&self) -> (String, Message) {
         let id = Uuid::new_v4().to_string();
         let frame = json!({"type":"request","id":id,"method":"POST","path":"/tasks/subscription",
-            "body":{"scope":if self.all { "all" } else { "mine" },"subscriptionId":id}});
+            "body":{"subscriptionId":id}});
         (id, Message::text(frame.to_string()))
     }
 
@@ -154,7 +152,7 @@ mod tests {
 
     #[test]
     fn reads_library_task_results_without_refresh_roots() {
-        let common = json!({"id":"id","ownerName":"user","status":"succeeded","cancellable":false});
+        let common = json!({"id":"id","status":"succeeded","cancellable":false});
         for (kind, result) in [
             (
                 "albumAutoScrape",
@@ -184,11 +182,11 @@ mod tests {
     }
 
     #[test]
-    fn scopes_requests_and_recovers_missed_history_changes() {
-        let (subscription, mut changes) = Subscription::new(true);
+    fn subscribes_and_recovers_missed_history_changes() {
+        let (subscription, mut changes) = Subscription::new();
         let (id, request) = subscription.request();
         let body: Value = serde_json::from_str(request.to_text().unwrap()).unwrap();
-        assert_eq!(body["body"]["scope"], "all");
+        assert!(body["body"].get("scope").is_none());
         let snapshot = json!({"type":"event","event":"tasks.snapshot","data":{
             "subscriptionId":id,"page":{"items":[],"nextCursor":null,"activeCount":0},
             "reset":false,"changed":[]}});

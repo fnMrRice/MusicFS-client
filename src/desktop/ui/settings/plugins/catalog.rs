@@ -49,7 +49,6 @@ pub(super) struct Plugin {
     #[serde(default)]
     pub settings_available: bool,
     pub storage: Option<Storage>,
-    pub dsp: Option<Dsp>,
     pub builtin: Option<Builtin>,
     pub execution: Option<String>,
 }
@@ -60,7 +59,6 @@ pub(super) struct Instance {
     pub instance_id: String,
     pub role: String,
     pub capabilities: Option<Vec<String>>,
-    pub owner_user_id: Option<String>,
     pub account_name: Option<String>,
     pub configured_enabled: bool,
     pub runtime_state: String,
@@ -88,22 +86,6 @@ pub(super) struct Storage {
     pub backend: String,
     pub mode: String,
     pub runtime_state: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Dsp {
-    pub chain_state: String,
-    pub nodes: Vec<Node>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct Node {
-    pub position: usize,
-    pub name: String,
-    pub version: usize,
-    pub mode: String,
-    pub params: Option<BTreeMap<String, f64>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -162,7 +144,6 @@ pub(super) fn purpose(value: &str) -> &str {
         "content-type" => "内容类型",
         "audio-codec" => "音频编解码",
         "audio-processing" => "音频处理",
-        "audio-dsp" => "DSP",
         "audio-analysis" => "音频分析",
         "metadata" => "元数据",
         "scraper" => "刮削插件",

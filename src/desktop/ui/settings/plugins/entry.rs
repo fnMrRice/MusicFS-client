@@ -112,9 +112,6 @@ pub(super) fn show(
                     ui.strong(instance_name(plugin, instance, online));
                     ui.label(tr(state(&instance.runtime_state)));
                 });
-                if let Some(user) = &instance.owner_user_id {
-                    ui.weak(tr("所属用户：{0}").replace("{0}", user));
-                }
                 if instance.reason.as_deref() == Some("RESTART_REQUIRED") {
                     ui.weak(tr("等待重启后停用。"));
                 }
@@ -203,47 +200,7 @@ fn infrastructure(ui: &mut egui::Ui, plugin: &Plugin) -> bool {
         row(ui, tr("运行方式"), mode(&v.mode));
         row(ui, tr("健康状态"), tr(state(&v.runtime_state)));
     }
-    if let Some(v) = &plugin.dsp {
-        ui.strong(tr("处理链配置"));
-        ui.label(tr(match v.chain_state.as_str() {
-            "not_configured" => "未配置",
-            "not_in_chain" => "已配置，未入链",
-            "in_chain" => "已加入处理链",
-            "disabled" => "已禁用",
-            _ => "未知",
-        }));
-        ui.weak(tr("这里显示此插件在服务端启动配置中的处理链节点及原始位置，不表示当前歌曲正在执行这些处理。修改配置后需重启服务端。"));
-        let mut nodes: Vec<_> = v.nodes.iter().collect();
-        nodes.sort_by_key(|p| p.position);
-        if nodes.is_empty() {
-            ui.weak(tr("此 DSP 尚未加入处理链。"));
-        }
-        for node in nodes {
-            ui.strong(format!(
-                "{}. {} · {}",
-                node.position,
-                node.name,
-                mode(&node.mode)
-            ));
-            row(ui, tr("节点版本"), node.version.to_string());
-            let params = node
-                .params
-                .iter()
-                .flatten()
-                .map(|(key, v)| format!("{key} = {v}"))
-                .collect::<Vec<_>>();
-            row(
-                ui,
-                tr("参数"),
-                if params.is_empty() {
-                    tr("无参数").into()
-                } else {
-                    params.join(" · ")
-                },
-            );
-        }
-    }
-    plugin.builtin.is_some() || plugin.storage.is_some() || plugin.dsp.is_some()
+    plugin.builtin.is_some() || plugin.storage.is_some()
 }
 
 fn mode(value: &str) -> &str {

@@ -51,6 +51,7 @@ struct Descriptor {
     source_track_id: String,
     stream_url: String,
     delivery_mode: String,
+    dsp_execution: String,
     seek_mode: String,
     seekable_range: Option<SeekRange>,
     output_profile: Profile,
@@ -145,6 +146,7 @@ impl ServerSession {
             ));
             if d.source_track_id != source
                 || d.session_id != id
+                || d.dsp_execution != "client"
                 || d.stream_url != url.path()
                 || !matches!(d.delivery_mode.as_str(), "proxy" | "processed")
                 || !matches!(d.seek_mode.as_str(), "byteRange" | "timeRestart" | "none")
@@ -192,9 +194,13 @@ impl ServerSession {
     pub async fn record_started(&self, lease: &StreamLease) -> Result<()> {
         self.check_stream(lease)?;
         let body = json!({ "sourceTrackId":lease.source_id, "playbackSessionId":lease.id, "attemptId":lease.attempt_id });
-        self.send(Method::POST, self.url("me/recently-played"), Some(&body))
-            .await
-            .map(|_| ())
+        self.send(
+            Method::POST,
+            self.url("library/recently-played"),
+            Some(&body),
+        )
+        .await
+        .map(|_| ())
     }
 
     pub async fn close_playback(&self, lease: &StreamLease) -> Result<()> {
@@ -219,7 +225,7 @@ fn create_body(
         .map(|mime| json!({"mime":mime, "canPlay":"probably"}))
         .collect();
     let mut body = json!({ "sourceTrackId":source_id, "capabilities":{"nativeHttp":true,"formats":formats},
-        "preferences":{"dspExecution":"client","gainDb":0} });
+        "preferences":{"dspExecution":"client"} });
     if !track_id.is_empty() {
         body["trackId"] = json!(track_id);
     }

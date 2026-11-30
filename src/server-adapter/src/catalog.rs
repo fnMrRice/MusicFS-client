@@ -175,15 +175,15 @@ impl ServerSession {
     }
 
     pub async fn favorites(&self, cursor: Option<&str>) -> Result<Page<Track>> {
-        self.collection("me/favorites", cursor).await
+        self.collection("library/favorites", cursor).await
     }
 
     pub async fn history(&self, cursor: Option<&str>) -> Result<Page<Track>> {
-        self.collection("me/recently-played", cursor).await
+        self.collection("library/recently-played", cursor).await
     }
 
     pub async fn set_favorite(&self, id: &str, value: bool) -> Result<()> {
-        let url = self.url(&format!("me/favorites/{}", check_id(id)?));
+        let url = self.url(&format!("library/favorites/{}", check_id(id)?));
         self.send(if value { Method::PUT } else { Method::DELETE }, url, None)
             .await
             .map(|_| ())

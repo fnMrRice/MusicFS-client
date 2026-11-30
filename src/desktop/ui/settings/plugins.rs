@@ -20,7 +20,6 @@ use std::collections::BTreeSet;
 pub(super) struct Plugins {
     list: Resource<Snapshot>,
     online: Resource<Online>,
-    all_users: bool,
     search: String,
     purposes: BTreeSet<String>,
     expanded: BTreeSet<String>,
@@ -35,16 +34,8 @@ impl Plugins {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
-        if svc.server.info.role != "admin" {
-            ui.weak(tr("需要管理员权限。"));
-            return;
-        }
         let ctx = ui.ctx().clone();
-        let path = if self.all_users {
-            "/admin/plugins?allUsers=true"
-        } else {
-            "/admin/plugins"
-        };
+        let path = "/admin/plugins";
         self.list.update(&ctx, svc, path);
         self.online.update(&ctx, svc, "/online-instances");
         let mut refresh = self.switches.show(ui, svc);
@@ -94,10 +85,7 @@ impl Plugins {
                 }
             }
         });
-        if style::checkbox(ui, &mut self.all_users, tr("显示所有用户实例")).changed() {
-            self.list = Resource::default();
-            ctx.request_repaint();
-        } else if refresh {
+        if refresh {
             self.list.start(&ctx, svc, path);
             self.online.start(&ctx, svc, "/online-instances");
         }

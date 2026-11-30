@@ -1,4 +1,5 @@
 {
+  "服务器连接": ["Server connection","伺服器連線","サーバー接続"],
   "全选已加载曲目": ["Select all loaded tracks","全選已載入曲目","読み込み済みの曲をすべて選択"],
   "播放 {0}": ["Play {0}","播放 {0}","{0} を再生"],
   "展开 {0} 的来源版本": ["Expand sources for {0}","展開 {0} 的來源版本","{0} のソースを展開"],
@@ -227,7 +228,7 @@
   "确认解除": ["Confirm unlink","確認解除","解除する"],
   "移除": ["Remove","移除","削除"],
   "等待播放": ["Waiting for playback","等待播放","再生を待っています"],
-  "管理员登录令牌": ["Administrator sign-in token","管理員登入權杖","管理者ログイントークン"],
+  "登录令牌": ["Sign-in token","登入權杖","ログイントークン"],
   "继续确认关联结果": ["Check link result","繼續確認關聯結果","関連付けの結果を確認"],
   "继续读取歌单": ["Load more playlists","繼續讀取歌單","プレイリストをさらに読み込む"],
   "自动合并": ["Automatic merge","自動合併","自動統合"],
@@ -248,7 +249,7 @@
   "请输入 1 到 9999 之间的整数年份。": ["Enter a whole year between 1 and 9999.","請輸入 1 到 9999 之間的整數年份。","年は1から9999までの整数で入力してください。"],
   "请输入不超过 256 个字符的单行曲名。": ["Enter a single-line title of up to 256 characters.","請輸入不超過 256 個字元的單行曲名。","曲名は256文字以内の1行で入力してください。"],
   "读取更多目标歌单": ["Load more destination playlists","讀取更多目標歌單","追加先のプレイリストをさらに読み込む"],
-  "账号与设置": ["Account and settings","帳號與設定","アカウントと設定"],
+  "连接设置": ["Connection settings","連線設定","接続設定"],
   "跟随曲目默认来源": ["Follow track default","使用曲目預設來源","曲の既定ソースを使う"],
   "跟随系统": ["Follow system","跟隨系統","システムに合わせる"],
   "输入关键词并按回车搜索音乐库。": ["Enter a keyword and press Enter to search your library.","輸入關鍵字並按 Enter 搜尋音樂庫。","キーワードを入力して Enter キーを押し、ライブラリを検索します。"],

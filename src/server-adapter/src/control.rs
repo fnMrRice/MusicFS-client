@@ -67,9 +67,7 @@ impl ServerSession {
             return Err("Unexpected MusicFS control protocol.".into());
         }
         socket
-            .send(Message::text(
-                json!({"type":"auth","csrfToken":self.csrf}).to_string(),
-            ))
+            .send(Message::text(json!({"type":"auth"}).to_string()))
             .await
             .map_err(|_| "MusicFS control authentication failed.")?;
         while let Some(message) = socket.next().await {

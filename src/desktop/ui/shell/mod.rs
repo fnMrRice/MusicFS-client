@@ -226,14 +226,13 @@ impl SignedUi {
             ink,
         );
         avatar.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Button, true, open, tr("账号菜单"))
+            egui::WidgetInfo::selected(egui::WidgetType::Button, true, open, tr("连接菜单"))
         });
-        let avatar = avatar.on_hover_text(tr("账号菜单"));
+        let avatar = avatar.on_hover_text(tr("连接菜单"));
         popup(&right, "account-menu", &avatar, 240., |ui| {
-            ui.strong(&svc.server.info.user_name);
             ui.weak(&svc.server.info.endpoint);
             ui.separator();
-            if style::button(ui, tr("账号与设置")).clicked() {
+            if style::button(ui, tr("连接设置")).clicked() {
                 self.navigate(Screen::Settings);
                 ui.memory_mut(|m| m.close_popup());
             }
@@ -333,7 +332,7 @@ mod tests {
         };
         let (_, settings) = button("设置");
         let (_, skin) = button("换肤");
-        let (_, user) = button("账号菜单");
+        let (_, user) = button("连接菜单");
         let (mini_id, mini) = button("迷你播放器");
         let (settings, skin, user, mini) = (
             settings.bounds().unwrap(),

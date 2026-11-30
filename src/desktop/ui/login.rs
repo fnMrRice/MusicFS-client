@@ -130,7 +130,7 @@ impl Login {
         ui.add_enabled_ui(!state.busy, |ui| {
             ui.horizontal_wrapped(|ui| {
                 style::checkbox_style(ui);
-                if style::checkbox(ui, &mut self.remember_password, tr("记住密码")).changed()
+                if style::checkbox(ui, &mut self.remember_password, tr("记住令牌")).changed()
                     && !self.remember_password
                 {
                     self.stay_signed_in = false;

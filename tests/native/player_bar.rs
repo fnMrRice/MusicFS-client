@@ -34,11 +34,11 @@ fn player_bar_positions_and_favorites_follow_the_displayed_track() {
     let (tx, writes) = mpsc::channel();
     let server = rt.block_on(http_fixture::session_with_response(move |method, url| {
         let body = match url.path() {
-            "/api/v1/me/favorites" => json!({"items":[], "nextCursor":null}),
+            "/api/v1/library/favorites" => json!({"items":[], "nextCursor":null}),
             "/api/v1/library/sources/cloud/track" => json!({
                 "trackId":"canonical", "title":"Cloud", "artists":[], "albums":[]
             }),
-            "/api/v1/me/favorites/canonical" => {
+            "/api/v1/library/favorites/canonical" => {
                 tx.send(method.to_owned()).unwrap();
                 json!({})
             }

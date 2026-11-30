@@ -85,7 +85,6 @@ impl Decision {
 struct Pending {
     endpoint: String,
     instance: String,
-    user: String,
     revision: u64,
     key: UuidKey,
     request: Decision,
@@ -150,7 +149,6 @@ impl Pending {
             };
             if p.endpoint == scope.endpoint
                 && p.instance == scope.instance_id
-                && p.user == scope.user_name
                 && p.path().as_ref() == Some(&path)
             {
                 return Some(p);
@@ -207,7 +205,6 @@ impl Decisions {
         let pending = Pending {
             endpoint: info.endpoint.clone(),
             instance: info.instance_id.clone(),
-            user: info.user_name.clone(),
             revision,
             key: UuidKey(Uuid::new_v4()),
             request,

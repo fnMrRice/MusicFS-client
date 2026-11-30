@@ -28,8 +28,7 @@ async fn post_fixture(session: &ServerSession, path: &str, body: Value, idempote
         .client
         .post(session.url(path))
         .json(&body)
-        .header(header::ORIGIN, &session.info.endpoint)
-        .header("X-CSRF-Token", &session.csrf);
+        .header(header::ORIGIN, &session.info.endpoint);
     if idempotent {
         request = request.header("Idempotency-Key", uuid::Uuid::new_v4().to_string());
     }

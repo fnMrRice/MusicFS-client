@@ -38,7 +38,7 @@ async fn fixture() -> (ServerSession, Receiver<(String, Option<String>)>) {
             "source":{"remoteSourceId":"imported"},
             "remoteTrack":{"externalId":"x","title":"Hidden gem","artists":["Cloud"],"album":"Online"}
         }]}),
-        "/api/v1/me/favorites" | "/api/v1/online-instances/test/playlists/remote/tracks" => {
+        "/api/v1/library/favorites" | "/api/v1/online-instances/test/playlists/remote/tracks" => {
             let online = url.path().ends_with("/tracks");
             let after = url.query_pairs().find(|(k, _)| k == "cursor").map(|(_, v)| v.into_owned());
             let first = after.is_none();

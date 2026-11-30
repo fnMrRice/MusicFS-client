@@ -31,8 +31,8 @@ impl ActivityStream {
         self.revisions.clone()
     }
 
-    pub fn subscribe_tasks(&self, all: bool) -> TaskUpdates {
-        let (subscription, updates) = Subscription::new(all);
+    pub fn subscribe_tasks(&self) -> TaskUpdates {
+        let (subscription, updates) = Subscription::new();
         self.tasks.send_replace(Some(subscription));
         updates
     }
@@ -182,21 +182,18 @@ mod tests {
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let origin = url::Url::parse(&endpoint).unwrap();
         let cookies = Arc::new(Jar::default());
-        cookies.add_cookie_str("musicfs_session=fixture; Path=/api/v1", &origin);
+        cookies.add_cookie_str("musicfs_access=fixture; Path=/api/v1", &origin);
         let session = ServerSession {
             info: SessionInfo {
                 endpoint,
                 instance_id: "fixture".into(),
-                user_name: "listener".into(),
                 server_version: "1".into(),
-                role: "user".into(),
             },
             origin,
             client: reqwest::Client::new(),
             image_client: crate::covers::image_client().unwrap(),
             album_artwork_client: reqwest::Client::new(),
             cookies,
-            csrf: "test-csrf".into(),
             active: Arc::new(AtomicBool::new(true)),
             expired: Arc::default(),
             runtime: tokio::runtime::Handle::current(),
@@ -209,7 +206,7 @@ mod tests {
                 let mut ws =
                     tokio_tungstenite::accept_hdr_async(tcp, |req: &Request, mut res: Response| {
                         assert_eq!(req.uri().path(), "/api/v1/control");
-                        assert_eq!(req.headers()["cookie"], "musicfs_session=fixture");
+                        assert_eq!(req.headers()["cookie"], "musicfs_access=fixture");
                         res.headers_mut().insert(
                             "sec-websocket-protocol",
                             "musicfs.control.v1".parse().unwrap(),
@@ -221,7 +218,7 @@ mod tests {
                 let auth = ws.next().await.unwrap().unwrap();
                 assert_eq!(
                     serde_json::from_str::<Value>(auth.to_text().unwrap()).unwrap(),
-                    json!({"type":"auth", "csrfToken":"test-csrf"})
+                    json!({"type":"auth"})
                 );
                 ws.send(Message::text(
                     json!({"type":"ready", "instanceId":"fixture",
@@ -235,7 +232,7 @@ mod tests {
                 assert_eq!(request["type"], "request");
                 assert_eq!(request["method"], "POST");
                 assert_eq!(request["path"], "/tasks/subscription");
-                assert_eq!(request["body"]["scope"], "mine");
+                assert!(request["body"].get("scope").is_none());
                 let id = request["body"]["subscriptionId"].as_str().unwrap();
                 assert_ne!(id, previous_id);
                 previous_id = id.into();
@@ -275,7 +272,7 @@ mod tests {
         let stream = session.listen_activity(move || {
             let _ = wake.send(());
         });
-        let mut tasks = stream.subscribe_tasks(false);
+        let mut tasks = stream.subscribe_tasks();
         let mut changes = stream.subscribe();
         time::timeout(
             Duration::from_secs(6),

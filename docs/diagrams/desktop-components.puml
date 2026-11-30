@@ -9,7 +9,7 @@ package "Rust 桌面进程" {
   }
   component "桌面状态\n后台任务、当前会话、窗口偏好" as Model
   component "PlayerCore\n队列、播放代次、设备时钟" as Core
-  component "Server Adapter\nCookie、CSRF、HTTP、WS" as Adapter
+  component "Server Adapter\nCookie、Origin、HTTP、WS" as Adapter
   component "授权流读取 / rodio 解码" as Decode
   component "本机 PCM 处理\n效果、声道与转场" as DSP
   component "音频输出设备" as Output

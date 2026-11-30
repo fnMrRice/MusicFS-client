@@ -48,16 +48,12 @@ impl Sources {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
-        let admin = svc.server.info.role == "admin";
         let refresh = style::button(ui, tr("刷新音乐源")).clicked();
         for (key, path, load) in [
             ("providers", "/provider-instances", &mut self.providers),
             ("online", "/online-instances", &mut self.online),
             ("plugins", "/admin/plugins", &mut self.plugins),
         ] {
-            if !admin && key == "plugins" {
-                continue;
-            }
             load.poll();
             let retry = ui.push_id(key, |ui| load.status(ui)).inner;
             if load.initial() || retry || refresh {
@@ -91,7 +87,7 @@ impl Sources {
         let plugins = self.plugins.value.as_deref().unwrap_or_default();
         for plugin in plugins
             .iter()
-            .filter(|p| admin && text(p, "pluginId") == "musicfs.plugin.source.localfiles")
+            .filter(|p| text(p, "pluginId") == "musicfs.plugin.source.localfiles")
         {
             for instance in plugin["instances"].as_array().into_iter().flatten() {
                 let id = text(instance, "instanceId");

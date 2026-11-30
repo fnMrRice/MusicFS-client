@@ -57,13 +57,9 @@ fn isolated_remember_password_and_stay_signed_in() {
     let before = std::fs::read_to_string(&file).unwrap();
     assert!(!before.contains(token.as_str()));
     let session = &state.connection.as_ref().unwrap().server;
-    for wrong_server in [true, false] {
+    {
         let mut info = session.info.clone();
-        if wrong_server {
-            info.instance_id = "different-test-instance".into();
-        } else {
-            info.user_name = "different-test-user".into();
-        }
+        info.instance_id = "different-test-instance".into();
         let temp_slot = Uuid::new_v4().to_string();
         let _guard = NewLogin(Some(temp_slot.clone()));
         save(&temp_slot, binding(&info, &token).unwrap().as_bytes()).unwrap();
@@ -72,11 +68,7 @@ fn isolated_remember_password_and_stay_signed_in() {
             .err()
             .expect("Mismatched saved login was accepted");
         assert!(requires_new_token(&error));
-        assert!(error.contains(if wrong_server {
-            "server identity has changed"
-        } else {
-            "account has changed"
-        }));
+        assert!(error.contains("server identity has changed"));
     }
     assert!(rt
         .block_on(restore(id.clone(), "https://other.invalid".into()))

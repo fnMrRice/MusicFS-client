@@ -10,9 +10,9 @@ MusicFS Desktop connects to a running MusicFS Server. The interface, server conn
 
 1. Start an existing MusicFS Server. Open the desktop app and sign in with the server URL and the token supplied by your administrator. The local default is `http://127.0.0.1:8080`. Use HTTPS for remote servers. [Sign-in window](screenshots/windows-remember-login.png)
 
-   By default, your first sign-in lasts for the current session. Select **Remember password** to save the token in your operating system’s credential store (Credential Manager on Windows). Next time, select **Connect and sign in** to use the saved token. To sign in automatically on startup, select **Stay signed in on this device**. This also selects **Remember password**. Signing out turns off automatic sign-in and keeps the token for manual sign-in. To remove the token from this device, clear **Remember password** on the sign-in screen for that server.
+   By default, your first sign-in lasts for the current session. Select **Remember token** to save the token in your operating system’s credential store (Credential Manager on Windows). Next time, select **Connect and sign in** to use the saved token. To sign in automatically on startup, select **Stay signed in on this device**. This also selects **Remember token**. Signing out turns off automatic sign-in and keeps the token for manual sign-in. To remove the token from this device, clear **Remember token** on the sign-in screen for that server.
 
-2. If your library is empty, an administrator can open **Settings → Music sources**, add a directory from the server's allowed locations and follow the scan. When connected remotely, the directory picker shows paths on the server.
+2. If your library is empty, the server operator can open **Settings → Music sources**, add a directory from the server's allowed locations and follow the scan. When connected remotely, the directory picker shows paths on the server.
 3. Open the track list to search across all sources. Switch to artists, albums, genres or folders to browse by source. Double-click a track to play. The bottom bar includes the queue, mini player and desktop lyrics. Drag the progress indicator to seek on supported byte-range streams.
 
 On Windows, hover over MusicFS on the taskbar. Use the buttons below the window preview to go back a track, play or pause, or skip to the next track. Right-click the taskbar button or notification area icon to show the main window, control playback or quit. On macOS, use the menu bar icon. Linux desktops with StatusNotifierItem support show a tray menu. The system media controls display the current track and artwork, and work while the main window is minimized.
@@ -22,7 +22,7 @@ On Windows, hover over MusicFS on the taskbar. Use the buttons below the window 
 - A song can have multiple source recordings. You can audition a version, set a preferred source or pin a favorite or playlist entry to one version. An unpinned entry follows the default source. Playing a file in the folder browser uses that file's source.
 - Review duplicate recording candidates, link or exclude sources, or apply a bulk matching rule. When merging tracks within an album, choose a primary track and resolve titles, aliases, artist credits, genre, year, rating and cover individually.
 - Browse the work types enabled by the server, including CD albums, ASMR and radio. Open a work to see its files and tracks. Recommendations show playlist covers grouped by source and offer refresh and history where supported. Sign in to NetEase Cloud Music to open **Daily songs** in the current recommendations. Add songs to a playlist and publish a snapshot from its detail page.
-- Administrators can configure import rules, directory watching, album scraper priority and server plugins. Online providers can offer QR sign-in or anonymous lookup. For Apple Music, the app opens MusicFS Web on the same server in your system browser. Sign in there with the same MusicFS account to authorize MusicKit.
+- You can configure import rules, directory watching, album scraper priority and server plugins. Online providers can offer QR sign-in or anonymous lookup. For Apple Music, the app opens MusicFS Web on the same server in your system browser. Sign in there with the same MusicFS server to authorize MusicKit.
 - The player decodes MP3, FLAC and WAV. Playback settings include volume, automatic volume leveling and separate fade durations for track changes, pausing and seeking. Under **Effects & Output**, choose the system default or a specific output device, select a layout supported by that device, and adjust the DSP buffer size. The local effects chain supports gain, a ten-band EQ, parametric EQ, compression and reverb. [Audio processing](audio-processing.md)
 - The app offers built-in themes and can follow the system language or use English, Simplified Chinese, Traditional Chinese or Japanese. Lyrics follow the currently playing source. You can close either auxiliary window while playback continues.
 
@@ -37,7 +37,7 @@ cargo test --locked --workspace
 
 Windows builds require MSVC and the Windows SDK. On Windows x64, run `./scripts/package-windows.ps1` with NSIS installed to create the per-user installer under `target/release/`. The installer includes the required Visual C++ runtime. Running the standalone executable requires the x64 Visual C++ runtime on the system.
 
-Linux builds require the system windowing, OpenGL, ALSA and D-Bus development libraries and pkg-config. Install a CJK font to display East Asian text. The **Remember password** option requires a working Secret Service.
+Linux builds require the system windowing, OpenGL, ALSA and D-Bus development libraries and pkg-config. Install a CJK font to display East Asian text. The **Remember token** option requires a working Secret Service.
 
 ## Design documents
 

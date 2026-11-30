@@ -63,7 +63,7 @@ Windows 150% 缩放下，实测弹层、固定后窗口外框和客户区的屏�
 | --- | --- |
 | Windows 窗口 | 已保存的登录自动恢复后，曲库显示五首曲目、多张不同的封面及无封面占位图。验证勾选及清除曲目、打开重复识别与来源版本窗口，来源版本提供「播放此版本」。[曲目列表截图](../screenshots/windows-track-list.png) |
 | 设置与退出 | 在实际窗口打开七组设置，切换播放配置、本地音效及插件管理。显式退出后返回登录窗口，提供「在此设备上保持登录」。[播放配置截图](../screenshots/windows-playback-settings.png) · [登录截图](../screenshots/windows-remember-login.png) |
-| 系统凭据 | 使用本机凭据管理器验证默认仅本次登录、勾选后重建应用状态自动连接、会话失效后重新登录以及退出时删除凭据。实例或账号改变时恢复被拒绝，普通偏好文件中没有登录令牌。 |
+| 系统凭据 | 使用本机凭据管理器验证默认仅本次登录、勾选后重建应用状态自动连接、会话失效后重新登录以及退出时停止自动登录。实例改变时恢复被拒绝，普通偏好文件中没有登录令牌。 |
 | 自动与固定的来源版本 | 分别在两个隔离实例中读写收藏和歌单的逻辑曲目引用与固定来源引用。修改录音的默认来源后，自动项跟随新的默认值，固定项仍指向原选版本。 |
 | 本地音乐源 | 在隔离服务端选择允许访问的目录，添加、改名、写入导入深度和歌词选项、跟踪自动扫描至完成、读回统计，保存监听参数并移除目录。 |
 | 文件夹浏览 | 扫描含 104 份 WAV 的子目录，读取 100 条和 4 条两页，校验全部来源 ID 唯一。文件名搜索命中一条，用第二页选中来源创建播放会话，核对返回的来源 ID 并关闭。 |
@@ -82,7 +82,7 @@ Windows x64 使用 Rust 1.100.0（MSVC）、eframe/egui 0.31.1 和 rodio 0.21.1�
 | --- | --- |
 | 生产界面和原生应用 | 从仓库根目录执行 `cargo build --release --locked -p musicfs-desktop` 生成 Windows x64 应用。窗口和控件由 egui/eframe 原生绘制。 |
 | Windows 界面操作 | 通过 Windows UI Automation 操作实际应用窗口，登录后读到五首扫描曲目，完成搜索、收藏及读回、新建歌单和发布快照，打开推荐来源与 CD 作品库，并从曲表播放和暂停 WAV。[实机曲库截图](../screenshots/windows-library.png) |
-| 服务端连接 | 使用从 MusicFS Server 项目构建的隔离实例、随机管理员令牌和动态回环端口。真实登录、曲库分页接口、搜索、收藏、歌单创建及追加、幂等重试、发布快照并打开歌单、注销均通过。 |
+| 服务端连接 | 使用从 MusicFS Server 项目构建的隔离实例、随机登录令牌和动态回环端口。真实登录、曲库分页接口、搜索、收藏、歌单创建及追加、幂等重试、发布快照并打开歌单、注销均通过。 |
 | 多页歌单 | 在隔离实例创建 51 个歌单，通过 egui 的辅助功能接口点击“读取更多目标歌单”。验证编辑器读到第 2 页，刷新列表后仍能打开该页的歌单并读取已发布的曲目。 |
 | 原生播放 | Rust 播放器通过控制通道协商 `nativeHttp`，按授权读取固定表示。已验证 WAV、FLAC、VBR MP3 的设备播放；测试实例配置 FFmpeg/ffprobe 提供编码与容器信息。独立测试覆盖 WAV 解码、非零定位及清空队列时丢弃迟到的加载结果。 |
 | 作品库 | 使用独立 ASMR 作品验证目录导入、真实包树、按来源点播、授权读取 WAV 和按作品归档播放历史。 |
@@ -105,7 +105,7 @@ cargo test --locked --workspace
 | 服务端基本往返 | 扫描可播放的 WAV。运行 `cargo test --locked -p musicfs-server-adapter --test session_and_stream isolated_server_round_trip -- --ignored`，测试将修改收藏并创建歌单。 |
 | 来源版本与曲目引用 | [两项服务端用例](../../src/server-adapter/tests/catalog_references.rs)分别使用两份不同的已扫描音频和一份可播放音频。每次使用全新的隔离实例，执行 `cargo test --locked -p musicfs-server-adapter --test catalog_references <测试名> -- --ignored`。 |
 | 多页歌单 | 运行 `cargo test --locked -p musicfs-desktop opens_playlist_from_second_page -- --ignored`，测试将创建 51 个歌单。 |
-| 记住密码与保持登录 | 使用测试账号运行 `cargo test --locked -p musicfs-desktop isolated_remember_password_and_stay_signed_in -- --ignored`，验证重启、手动提交已记住的密码、自动登录、退出后保留密码以及取消记住时清除凭据。Windows 上还可独立运行 `cargo test --locked -p musicfs-desktop windows_remembered_password_roundtrip -- --ignored`，验证原生凭据库的分段读写与持久化范围。两项测试均使用独立命名空间并清理测试记录。 |
+| 记住令牌与保持登录 | 使用测试令牌运行 `cargo test --locked -p musicfs-desktop isolated_remember_password_and_stay_signed_in -- --ignored`，验证重启、手动提交已记住的令牌、自动登录、退出后保留令牌以及取消记住时清除凭据。Windows 上还可独立运行 `cargo test --locked -p musicfs-desktop windows_remembered_password_roundtrip -- --ignored`，验证原生凭据库的分段读写与持久化范围。两项测试均使用独立命名空间并清理测试记录。 |
 | 文件夹分页 | 按[夹具约定](../../tests/native/folders.rs)在根 `local` 下扫描 104 份不同的 WAV，并设置 `MUSICFS_TEST_FOLDERS=isolated`。运行 `cargo test --locked -p musicfs-desktop isolated_folder_paging_and_fixed_source_playback -- --ignored`。 |
 | 音乐源与专辑 | 分别准备[本地目录夹具](../../tests/native/settings_sources.rs)或[专辑夹具](../../tests/native/album_merge.rs)，并设置对应的 `MUSICFS_TEST_SOURCES=isolated` 或 `MUSICFS_TEST_ALBUM_MERGE=isolated`。用 `cargo test --locked -p musicfs-desktop <测试名> -- --ignored` 运行 `isolated_sources_directory_scan_and_watch_round_trip` 或 `isolated_album_track_merge_round_trip`。 |
 

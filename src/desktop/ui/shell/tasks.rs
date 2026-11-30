@@ -13,7 +13,6 @@ use task_row::task_details;
 #[derive(Default)]
 pub(super) struct Queue {
     page: TaskPage,
-    all: bool,
     updates: Option<TaskUpdates>,
     waiting: bool,
     history: Vec<LibraryTask>,
@@ -30,7 +29,7 @@ pub(super) struct Queue {
 
 impl Queue {
     fn subscribe(&mut self, svc: Services<'_>) {
-        self.updates = Some(svc.activity.subscribe_tasks(self.all));
+        self.updates = Some(svc.activity.subscribe_tasks());
         self.waiting = true;
         self.error = None;
         self.subscription_error = None;
@@ -78,12 +77,11 @@ impl Queue {
 
     fn load_history(&mut self, ui: &Ui, svc: Services<'_>, cursor: String, pages: usize) {
         let server = svc.server.clone();
-        let all = self.all;
         self.history_error = None;
         let cursors = self.history_cursors.clone();
         self.changed_during_read.clear();
         self.pending = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
-            read_history(&server, all, cursor, pages, cursors).await
+            read_history(&server, cursor, pages, cursors).await
         }));
     }
 
@@ -219,20 +217,6 @@ impl Queue {
         }
         popup(ui, "tasks", &r, 315., |ui| {
             ui.heading(tr("任务队列"));
-            if svc.server.info.role == "admin" {
-                let before = self.all;
-                ui.horizontal(|ui| {
-                    style::selectable_value(ui, &mut self.all, false, tr("我的任务"));
-                    style::selectable_value(ui, &mut self.all, true, tr("所有任务"));
-                });
-                if self.all != before {
-                    *self = Self {
-                        all: self.all,
-                        ..Default::default()
-                    };
-                    self.subscribe(svc);
-                }
-            }
             if let Some(e) = self.subscription_error.as_ref().or(self.error.as_ref()) {
                 ui.colored_label(ui.visuals().error_fg_color, e);
                 if style::button(ui, tr("重试")).clicked() {
@@ -262,9 +246,6 @@ impl Queue {
                                 "cancelling" => "正在中断…",
                                 other => other,
                             }));
-                            if self.all {
-                                ui.small(&task.owner_name);
-                            }
                             if task.cancellable
                                 && style::add_button(
                                     ui,
@@ -285,11 +266,10 @@ impl Queue {
                 });
             if let Some(id) = cancel {
                 let server = svc.server.clone();
-                let scope = if self.all { "all" } else { "mine" };
                 self.cancel = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
                     let id =
                         url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
-                    let path = format!("/tasks/{id}/cancel?scope={scope}");
+                    let path = format!("/tasks/{id}/cancel");
                     server
                         .settings_json("POST", &path, Some(&serde_json::json!({})), &[])
                         .await
@@ -303,19 +283,16 @@ impl Queue {
 
 async fn read_history(
     server: &ServerSession,
-    all: bool,
     mut cursor: String,
     pages: usize,
     mut cursors: HashSet<String>,
 ) -> Result<(TaskPage, HashSet<String>), String> {
-    let scope = if all { "all" } else { "mine" };
     let mut result = TaskPage::default();
     for _ in 0..pages {
         if cursor.is_empty() || !cursors.insert(cursor.clone()) {
             return Err("Repeated MusicFS task cursor.".into());
         }
         let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("scope", scope)
             .append_pair("limit", "50")
             .append_pair("cursor", &cursor)
             .finish();
@@ -345,7 +322,6 @@ mod tests {
         LibraryTask {
             id: id.into(),
             status: status.into(),
-            owner_name: String::new(),
             cancellable: false,
             error: None,
             details: TaskDetails::MetadataRefresh {

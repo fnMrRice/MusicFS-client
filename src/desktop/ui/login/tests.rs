@@ -51,7 +51,7 @@ fn login_fields_accept_clicks_in_the_padding_and_show_only_current_actions() {
         .1
         .bounds()
         .unwrap();
-    let token = field(&tree, Role::PasswordInput, "管理员登录令牌")
+    let token = field(&tree, Role::PasswordInput, "登录令牌")
         .1
         .bounds()
         .unwrap();
@@ -101,9 +101,7 @@ fn login_fields_accept_clicks_in_the_padding_and_show_only_current_actions() {
     let tree = output.platform_output.accesskit_update.unwrap();
     assert_eq!(login.token, "test");
     assert_eq!(
-        field(&tree, Role::PasswordInput, "管理员登录令牌")
-            .1
-            .value(),
+        field(&tree, Role::PasswordInput, "登录令牌").1.value(),
         Some("••••")
     );
 }
@@ -136,7 +134,7 @@ fn staying_signed_in_requires_remembering_the_password() {
             .accesskit_update
             .unwrap()
     };
-    let remember = "记住密码";
+    let remember = "记住令牌";
     let stay = "在此设备上保持登录";
     draw(vec![]);
     let mut tree = draw(vec![]);
@@ -190,7 +188,7 @@ fn editing_the_server_address_requires_a_new_password() {
     draw(vec![]);
     let tree = draw(vec![]);
     assert_eq!(
-        control(&tree, Role::CheckBox, "记住密码").1.toggled(),
+        control(&tree, Role::CheckBox, "记住令牌").1.toggled(),
         Some(Toggled::True)
     );
     assert_eq!(
@@ -201,9 +199,7 @@ fn editing_the_server_address_requires_a_new_password() {
     );
     assert!(!control(&tree, Role::Button, "连接并登录").1.is_disabled());
     assert_eq!(
-        field(&tree, Role::PasswordInput, "管理员登录令牌")
-            .1
-            .value(),
+        field(&tree, Role::PasswordInput, "登录令牌").1.value(),
         Some("")
     );
 
@@ -227,9 +223,7 @@ fn editing_the_server_address_requires_a_new_password() {
             Some(endpoint)
         );
         assert_eq!(
-            field(&tree, Role::PasswordInput, "管理员登录令牌")
-                .1
-                .value(),
+            field(&tree, Role::PasswordInput, "登录令牌").1.value(),
             Some("")
         );
         assert!(control(&tree, Role::Button, "连接并登录").1.is_disabled());

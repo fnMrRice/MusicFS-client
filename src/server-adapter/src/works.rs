@@ -294,7 +294,10 @@ impl ServerSession {
     }
 
     pub async fn work_history(&self, content_type: &str) -> Result<Vec<WorkHistoryEntry>> {
-        let url = self.url(&format!("me/content-history/{}", check_id(content_type)?));
+        let url = self.url(&format!(
+            "library/content-history/{}",
+            check_id(content_type)?
+        ));
         let response: Items<WorkHistoryEntry> =
             decode(self.send(Method::GET, url, None).await?).await?;
         Ok(response.items)

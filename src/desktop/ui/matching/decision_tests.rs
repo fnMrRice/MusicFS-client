@@ -122,7 +122,6 @@ fn isolated_duplicate_decisions_and_recovery() {
         let make = |revision, request| Pending {
             endpoint: endpoint.clone(),
             instance: server.info.instance_id.clone(),
-            user: server.info.user_name.clone(),
             revision,
             key: UuidKey(Uuid::new_v4()),
             request,

@@ -77,7 +77,6 @@ impl ServerSession {
                 .client
                 .post(self.url(path))
                 .header(header::ORIGIN, &self.info.endpoint)
-                .header("X-CSRF-Token", &self.csrf)
                 .header("Idempotency-Key", key)
                 .json(&body)
                 .timeout(API_TIMEOUT)

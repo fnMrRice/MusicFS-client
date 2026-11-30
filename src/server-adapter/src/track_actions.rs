@@ -83,7 +83,7 @@ impl ServerSession {
         }
         self.settings_json(
             "PUT",
-            &format!("/me/favorites/{}", check_id(track_id)?),
+            &format!("/library/favorites/{}", check_id(track_id)?),
             Some(&json!({"forcedSourceTrackId":pin})),
             &[],
         )

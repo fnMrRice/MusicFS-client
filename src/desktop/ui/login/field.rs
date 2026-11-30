@@ -16,7 +16,7 @@ impl Field {
             Self::Endpoint => ("login-endpoint", tr("服务器地址"), "http://127.0.0.1:8080"),
             Self::Token { saved } => (
                 "login-token",
-                tr("管理员登录令牌"),
+                tr("登录令牌"),
                 if saved {
                     "••••••••"
                 } else {

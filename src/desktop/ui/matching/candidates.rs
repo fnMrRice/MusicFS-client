@@ -127,8 +127,7 @@ impl Candidates {
                 *self = Self::default();
                 self.load(ui.ctx(), svc);
             }
-            if svc.server.info.role == "admin" && style::button(ui, tr("打开插件设置")).clicked()
-            {
+            if style::button(ui, tr("打开插件设置")).clicked() {
                 choice = Some(Choice::Settings);
             }
         });
@@ -197,11 +196,9 @@ impl Candidates {
         } else if self.after.is_some() && self.error.is_none() && crate::ui::page_end_visible(ui) {
             self.load(ui.ctx(), svc);
         } else if self.rows.is_empty() && self.error.is_none() && self.after.is_none() {
-            ui.weak(tr(if svc.server.info.role == "admin" {
-                "暂无待确认的重复歌曲。可在插件设置中开启自动识别或立即识别。"
-            } else {
-                "暂无待确认的重复歌曲。"
-            }));
+            ui.weak(tr(
+                "暂无待确认的重复歌曲。可在插件设置中开启自动识别或立即识别。",
+            ));
         }
         choice
     }

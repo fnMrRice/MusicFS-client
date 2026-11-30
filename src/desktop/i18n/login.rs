@@ -41,9 +41,6 @@ fn error_key(message: &str) -> Option<&'static str> {
         "The saved MusicFS server identity has changed. Sign in manually." => {
             "服务器身份与上次登录时不同。请确认服务器地址后手动登录。"
         }
-        "The saved MusicFS account has changed. Sign in manually." => {
-            "上次登录的账号已变更，请手动登录。"
-        }
         "Saved login belongs to another server. Sign in manually." => {
             "已保存的登录信息属于其他服务器，请手动登录。"
         }
@@ -51,7 +48,7 @@ fn error_key(message: &str) -> Option<&'static str> {
         "Invalid saved login." | "Invalid saved login identifier." => {
             "已保存的登录信息无效，请手动登录。"
         }
-        "Invalid saved server or account identity." => "无法保存服务器或账号的身份信息。",
+        "Invalid saved server identity." => "无法保存服务器的身份信息。",
         "The system credential store is unavailable or locked." => "系统凭据库不可用或已锁定。",
         "The login exceeds the system credential storage limit." => "登录信息超出系统凭据库的容量限制。",
         "Could not remove a saved login from the system credential store. Cleanup will retry on startup." => {
@@ -93,14 +90,14 @@ mod tests {
     fn saved_server_identity_and_remember_password_follow_the_language() {
         let reason = "The saved MusicFS server identity has changed. Sign in manually.";
         let expected = [
-            ("手动登录", "记住密码"),
-            ("sign in manually", "Remember password"),
-            ("手動登入", "記住密碼"),
-            ("手動でログイン", "パスワードを記憶する"),
+            ("手动登录", "记住令牌"),
+            ("sign in manually", "Remember token"),
+            ("手動登入", "記住權杖"),
+            ("手動でログイン", "トークンを記憶する"),
         ];
         for (lang, (hint, label)) in expected.into_iter().enumerate() {
             assert!(localized_error(reason, lang).unwrap().contains(hint));
-            assert_eq!(translate("记住密码", lang), label);
+            assert_eq!(translate("记住令牌", lang), label);
         }
     }
 

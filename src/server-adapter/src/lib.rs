@@ -56,10 +56,8 @@ fn http_client(cookies: Arc<Jar>, read_timeout: Duration) -> Result<Client> {
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
     pub endpoint: String,
-    pub user_name: String,
     pub instance_id: String,
     pub server_version: String,
-    pub role: String,
 }
 
 #[derive(Clone)]
@@ -70,7 +68,6 @@ pub struct ServerSession {
     image_client: Client,
     album_artwork_client: Client,
     cookies: Arc<Jar>,
-    csrf: String,
     active: Arc<AtomicBool>,
     expired: Arc<AtomicBool>,
     runtime: tokio::runtime::Handle,
@@ -86,15 +83,8 @@ struct Ready {
     ready: bool,
 }
 #[derive(Deserialize)]
-struct User {
-    id: String,
-    role: String,
-}
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Login {
-    user: User,
-    csrf_token: String,
+    authenticated: bool,
 }
 
 fn origin(address: &str) -> Result<Url> {
@@ -213,11 +203,11 @@ impl ServerSession {
             return Err("The saved MusicFS server identity has changed. Sign in manually.".into());
         }
         let auth = origin
-            .join("api/v1/auth/session")
+            .join("api/v1/auth/status")
             .map_err(|_| "Invalid MusicFS URL.")?;
         let login: Login = decode(
             client
-                .post(auth.clone())
+                .get(auth.clone())
                 .header(header::ORIGIN, &endpoint)
                 .bearer_auth(token)
                 .timeout(API_TIMEOUT)
@@ -232,18 +222,16 @@ impl ServerSession {
             .is_some_and(|v| {
                 v.split(';').any(|pair| {
                     pair.trim()
-                        .strip_prefix("musicfs_session=")
+                        .strip_prefix("musicfs_access=")
                         .is_some_and(|id| !id.is_empty())
                 })
             });
-        if !session_cookie || login.csrf_token.is_empty() || login.user.id.is_empty() {
+        if !session_cookie || !login.authenticated {
             return Err("MusicFS did not establish a valid session.".into());
         }
         Ok(Self {
             info: SessionInfo {
                 endpoint,
-                user_name: login.user.id,
-                role: login.user.role,
                 instance_id: ready.instance_id,
                 server_version: ready.server_version,
             },
@@ -252,7 +240,6 @@ impl ServerSession {
             image_client: covers::image_client()?,
             album_artwork_client: http_client(cookies.clone(), covers::ALBUM_ARTWORK_TIMEOUT)?,
             cookies,
-            csrf: login.csrf_token,
             active: Arc::new(AtomicBool::new(true)),
             expired: Arc::default(),
             runtime: tokio::runtime::Handle::current(),
@@ -269,7 +256,7 @@ impl ServerSession {
 
     pub fn expired(&self) -> bool {
         self.expired.load(Ordering::Acquire)
-            || self.cookies.cookies(&self.url("auth/session")).is_none()
+            || self.cookies.cookies(&self.url("auth/status")).is_none()
     }
 
     fn url(&self, path: &str) -> Url {
@@ -305,9 +292,7 @@ impl ServerSession {
         self.ensure_active()?;
         let mut request = client.request(method.clone(), url).timeout(timeout);
         if method != Method::GET {
-            request = request
-                .header(header::ORIGIN, &self.info.endpoint)
-                .header("X-CSRF-Token", &self.csrf);
+            request = request.header(header::ORIGIN, &self.info.endpoint);
         }
         if let Some(body) = body {
             request = request.json(body);
@@ -338,9 +323,8 @@ impl ServerSession {
         }
         let reply = self
             .client
-            .delete(self.url("auth/session"))
+            .delete(self.url("auth/status"))
             .header(header::ORIGIN, &self.info.endpoint)
-            .header("X-CSRF-Token", &self.csrf)
             .timeout(API_TIMEOUT)
             .send()
             .await

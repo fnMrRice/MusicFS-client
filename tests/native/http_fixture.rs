@@ -46,16 +46,14 @@ pub(super) async fn session_with_response(
                 "/api/v1/health/ready" => Some(
                     json!({"ready":true,"product":"MusicFS","apiVersion":"1","instanceId":"test","serverVersion":"1"}),
                 ),
-                "/api/v1/auth/session" => {
-                    Some(json!({"user":{"id":"test","role":"user"},"csrfToken":"test"}))
-                }
+                "/api/v1/auth/status" => Some(json!({"authenticated":true})),
                 _ => None,
             };
             let (status, mime, body) = auth.map_or_else(
                 || respond(&method, &url),
                 |value| ("200 OK", "application/json", value.to_string().into_bytes()),
             );
-            let response = format!("HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nSet-Cookie: musicfs_session=test; Path=/api/v1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let response = format!("HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nSet-Cookie: musicfs_access=test; Path=/api/v1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             reader
                 .get_mut()
                 .write_all(response.as_bytes())

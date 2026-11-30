@@ -25,9 +25,9 @@ async fn search_and_apply_use_the_selected_candidate_and_original_asset_revision
                 json!({"ready":true,"product":"MusicFS","apiVersion":"1","instanceId":"fixture","serverVersion":"1"}),
             ),
             (
-                "POST /api/v1/auth/session",
+                "GET /api/v1/auth/status",
                 None,
-                json!({"user":{"id":"fixture","role":"user"},"csrfToken":"test-csrf"}),
+                json!({"authenticated":true}),
             ),
             (
                 "GET /api/v1/source-tracks/track-a/media-selection",
@@ -67,13 +67,13 @@ async fn search_and_apply_use_the_selected_candidate_and_original_asset_revision
                 let mut bytes = vec![0; length];
                 reader.read_exact(&mut bytes).unwrap();
                 assert_eq!(&serde_json::from_slice::<Value>(&bytes).unwrap(), expected);
-                assert!(headers.contains("x-csrf-token: test-csrf"));
+                assert!(headers.contains("cookie: musicfs_access=fixture"));
             }
             if request == apply {
                 assert!(headers.contains("idempotency-key: choose-second"));
             }
             let body = reply.to_string();
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: musicfs_session=fixture; Path=/api/v1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: musicfs_access=fixture; Path=/api/v1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         }
     });
     let session = ServerSession::login(&endpoint, "fixture").await.unwrap();

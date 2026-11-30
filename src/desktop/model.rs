@@ -26,7 +26,7 @@ pub struct Preferences {
     pub audio: audio::AudioPreferences,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved_login: Option<String>,
-    // 旧版已保存的登录默认允许自动连接；仅记住密码时才需要手动提交。
+    // 旧版已保存的登录默认允许自动连接；仅记住令牌时才需要手动提交。
     pub password_only: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     forgotten_logins: Vec<String>,

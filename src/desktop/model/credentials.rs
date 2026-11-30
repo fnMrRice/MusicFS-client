@@ -1,6 +1,6 @@
 use crate::connection::Connection;
 use keyring::{Entry, Error};
-use musicfs_server_adapter::{ServerSession, SessionInfo};
+use musicfs_server_adapter::ServerSession;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -18,19 +18,9 @@ const UNAVAILABLE: &str = "The system credential store is unavailable or locked.
 const INVALID_ID: &str = "Invalid saved login identifier.";
 const INVALID_RECORD: &str = "Invalid saved login.";
 const MISSING: &str = "Saved login is unavailable. Sign in manually.";
-const WRONG_ENDPOINT: &str = "Saved login belongs to another server. Sign in manually.";
 
 pub(crate) fn requires_new_token(error: &str) -> bool {
-    matches!(
-        error,
-        INVALID_ID
-            | INVALID_RECORD
-            | MISSING
-            | WRONG_ENDPOINT
-            | "The saved MusicFS server identity has changed. Sign in manually."
-            | "MusicFS authentication required (HTTP 401)."
-            | "Enter a valid MusicFS access token."
-    )
+    matches!(error, INVALID_ID | INVALID_RECORD | MISSING)
 }
 
 // 配置索引持久化后才保留新凭据；登录任务取消或写盘失败时清除未关联的项。
@@ -151,17 +141,19 @@ fn read(slot: &str) -> Result<Zeroizing<Vec<u8>>, String> {
     }
     Ok(bytes)
 }
-fn binding(info: &SessionInfo, token: &str) -> Result<Zeroizing<String>, String> {
-    if [&info.endpoint, &info.instance_id]
-        .iter()
-        .any(|v| v.is_empty() || v.contains('\0'))
+fn saved_token(record: &[u8]) -> Result<&str, String> {
+    let record = std::str::from_utf8(record).map_err(|_| INVALID_RECORD)?;
+    // 新记录只含令牌。旧版在令牌前还保存了地址、进程标识以及可选的账号名。
+    let mut fields = record.rsplit('\0');
+    let token = fields.next().ok_or(INVALID_RECORD)?;
+    if !matches!(fields.count(), 0 | 2 | 3)
+        || token.is_empty()
+        || token.len() > 4096
+        || !token.bytes().all(|b| b.is_ascii_graphic())
     {
-        return Err("Invalid saved server identity.".into());
+        return Err(INVALID_RECORD.into());
     }
-    Ok(Zeroizing::new(format!(
-        "{}\0{}\0{}",
-        info.endpoint, info.instance_id, token
-    )))
+    Ok(token)
 }
 pub async fn forget(slot: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || delete(&slot))
@@ -176,11 +168,9 @@ pub async fn manual(
     let server = ServerSession::login(&endpoint, &token).await?;
     let mut connection = Connection::from_session(server).await?;
     if remember_password {
-        let info = connection.server.info.clone();
         let result = tokio::task::spawn_blocking(move || {
             let slot = Uuid::new_v4().to_string();
-            let payload = binding(&info, &token)?;
-            save(&slot, payload.as_bytes())?;
+            save(&slot, token.as_bytes())?;
             Ok::<_, String>(NewLogin(Some(slot)))
         })
         .await
@@ -198,27 +188,13 @@ pub async fn manual(
     }
     Ok(connection)
 }
-// 自动登录与手动提交已记住的密码共用此路径，令牌只在身份校验时读取。
-pub async fn restore(slot: String, expected_endpoint: String) -> Result<Connection, String> {
+// 自动登录使用上次成功的地址，手动登录使用表单中提交的地址。
+pub async fn restore(slot: String, endpoint: String) -> Result<Connection, String> {
     let key = slot.clone();
     let bytes = tokio::task::spawn_blocking(move || read(&key))
         .await
         .map_err(|_| UNAVAILABLE)??;
-    let text = std::str::from_utf8(&bytes).map_err(|_| INVALID_RECORD)?;
-    let fields: Vec<_> = text.split('\0').collect();
-    // 旧凭据记录在实例标识和令牌之间还保存了账号名。
-    let (endpoint, instance, token) = match fields.as_slice() {
-        [endpoint, instance, token] | [endpoint, instance, _, token]
-            if !instance.is_empty() && !token.is_empty() =>
-        {
-            (*endpoint, *instance, *token)
-        }
-        _ => return Err(INVALID_RECORD.into()),
-    };
-    if endpoint != expected_endpoint {
-        return Err(WRONG_ENDPOINT.into());
-    }
-    let session = ServerSession::login_pinned(endpoint, token, Some(instance)).await?;
+    let session = ServerSession::login(&endpoint, saved_token(&bytes)?).await?;
     let mut connection = Connection::from_session(session).await?;
     connection.saved_login = Some(slot);
     Ok(connection)

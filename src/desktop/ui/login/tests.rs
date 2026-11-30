@@ -42,7 +42,7 @@ fn login_fields_accept_clicks_in_the_padding_and_show_only_current_actions() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let mut state = DesktopState::at_settings(runtime.handle().clone(), None);
     state.prefs.saved_login = Some("fixture".into());
-    state.error = Some("The saved MusicFS server identity has changed. Sign in manually.".into());
+    state.error = Some("Unable to reach the MusicFS server.".into());
     let mut login = Login::new(&state.prefs);
     frame(&ctx, &mut login, &mut state, vec![]);
     let output = frame(&ctx, &mut login, &mut state, vec![]);
@@ -170,13 +170,14 @@ fn staying_signed_in_requires_remembering_the_password() {
 }
 
 #[test]
-fn editing_the_server_address_requires_a_new_password() {
+fn editing_the_server_address_keeps_the_remembered_token_available() {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let mut state = DesktopState::at_settings(runtime.handle().clone(), None);
     state.prefs.saved_login = Some("fixture".into());
     state.prefs.password_only = true;
+    state.error = Some("MusicFS authentication required (HTTP 401).".into());
     let saved_endpoint = state.prefs.endpoint.clone();
     let mut login = Login::new(&state.prefs);
     let mut draw = |events| {
@@ -226,6 +227,6 @@ fn editing_the_server_address_requires_a_new_password() {
             field(&tree, Role::PasswordInput, "登录令牌").1.value(),
             Some("")
         );
-        assert!(control(&tree, Role::Button, "连接并登录").1.is_disabled());
+        assert!(!control(&tree, Role::Button, "连接并登录").1.is_disabled());
     }
 }

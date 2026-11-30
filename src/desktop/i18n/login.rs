@@ -38,17 +38,10 @@ fn localized_error(message: &str, language: usize) -> Option<Cow<'static, str>> 
 
 fn error_key(message: &str) -> Option<&'static str> {
     Some(match message {
-        "The saved MusicFS server identity has changed. Sign in manually." => {
-            "服务器身份与上次登录时不同。请确认服务器地址后手动登录。"
-        }
-        "Saved login belongs to another server. Sign in manually." => {
-            "已保存的登录信息属于其他服务器，请手动登录。"
-        }
         "Saved login is unavailable. Sign in manually." => "找不到已保存的登录信息，请手动登录。",
         "Invalid saved login." | "Invalid saved login identifier." => {
             "已保存的登录信息无效，请手动登录。"
         }
-        "Invalid saved server identity." => "无法保存服务器的身份信息。",
         "The system credential store is unavailable or locked." => "系统凭据库不可用或已锁定。",
         "The login exceeds the system credential storage limit." => "登录信息超出系统凭据库的容量限制。",
         "Could not remove a saved login from the system credential store. Cleanup will retry on startup." => {
@@ -87,11 +80,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_server_identity_and_remember_password_follow_the_language() {
-        let reason = "The saved MusicFS server identity has changed. Sign in manually.";
+    fn missing_saved_token_and_remember_option_follow_the_language() {
+        let reason = "Saved login is unavailable. Sign in manually.";
         let expected = [
             ("手动登录", "记住令牌"),
-            ("sign in manually", "Remember token"),
+            ("Sign in manually", "Remember token"),
             ("手動登入", "記住權杖"),
             ("手動でログイン", "トークンを記憶する"),
         ];

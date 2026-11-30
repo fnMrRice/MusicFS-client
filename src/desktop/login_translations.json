@@ -1,10 +1,7 @@
 {
   "记住令牌": ["Remember token", "記住權杖", "トークンを記憶する"],
-  "服务器身份与上次登录时不同。请确认服务器地址后手动登录。": ["The server identity has changed since your last sign-in. Check the server address and sign in manually.", "伺服器身分與上次登入時不同。請確認伺服器位址後手動登入。", "サーバーの識別情報が前回のログイン時と異なります。サーバーのアドレスを確認して、手動でログインしてください。"],
-  "已保存的登录信息属于其他服务器，请手动登录。": ["The saved sign-in belongs to a different server. Sign in manually.", "已儲存的登入資訊屬於其他伺服器，請手動登入。", "保存されているログイン情報は別のサーバー用です。手動でログインしてください。"],
   "找不到已保存的登录信息，请手动登录。": ["No saved sign-in could be found. Sign in manually.", "找不到已儲存的登入資訊，請手動登入。", "保存したログイン情報が見つかりません。手動でログインしてください。"],
   "已保存的登录信息无效，请手动登录。": ["The saved sign-in is invalid. Sign in manually.", "已儲存的登入資訊無效，請手動登入。", "保存されているログイン情報が無効です。手動でログインしてください。"],
-  "无法保存服务器的身份信息。": ["Couldn’t save the server identity.", "無法儲存伺服器的身分資訊。", "サーバーの識別情報を保存できませんでした。"],
   "系统凭据库不可用或已锁定。": ["The system credential store is unavailable or locked.", "系統認證資料庫無法使用或已鎖定。", "システムの資格情報ストアを利用できないか、ストアがロックされています。"],
   "登录信息超出系统凭据库的容量限制。": ["The sign-in details exceed the system credential store’s size limit.", "登入資訊超過系統認證資料庫的容量限制。", "ログイン情報がシステムの資格情報ストアの容量制限を超えています。"],
   "无法从系统凭据库删除登录信息，下次启动时会重试。": ["Couldn’t remove the saved sign-in from the system credential store. MusicFS will try again on startup.", "無法從系統認證資料庫刪除登入資訊，下次啟動時會重試。", "システムの資格情報ストアからログイン情報を削除できませんでした。次回の起動時に再試行します。"],

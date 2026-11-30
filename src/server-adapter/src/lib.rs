@@ -173,14 +173,6 @@ async fn decode<T: DeserializeOwned>(response: Response) -> Result<T> {
 
 impl ServerSession {
     pub async fn login(server_url: &str, token: &str) -> Result<Self> {
-        Self::login_pinned(server_url, token, None).await
-    }
-
-    pub async fn login_pinned(
-        server_url: &str,
-        token: &str,
-        expected_instance: Option<&str>,
-    ) -> Result<Self> {
         let origin = origin(server_url)?;
         if token.is_empty() || token.len() > 4096 || !token.bytes().all(|c| c.is_ascii_graphic()) {
             return Err("Enter a valid MusicFS access token.".into());
@@ -203,9 +195,6 @@ impl ServerSession {
             || ready.instance_id.is_empty()
         {
             return Err("This endpoint is not a ready MusicFS v1 server.".into());
-        }
-        if expected_instance.is_some_and(|expected| expected != ready.instance_id) {
-            return Err("The saved MusicFS server identity has changed. Sign in manually.".into());
         }
         let auth = origin
             .join("api/v1/auth/status")

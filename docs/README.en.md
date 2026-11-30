@@ -10,7 +10,9 @@ MusicFS Desktop connects to a running MusicFS Server. The interface, server conn
 
 1. Start an existing MusicFS Server. Open the desktop app and sign in with the server URL and the token supplied by your administrator. The local default is `http://127.0.0.1:8080`. Use HTTPS for remote servers. [Sign-in window](screenshots/windows-remember-login.png)
 
-   By default, your first sign-in lasts for the current session. Select **Remember token** to save the token in your operating system’s credential store (Credential Manager on Windows). Next time, select **Connect and sign in** to use the saved token. To sign in automatically on startup, select **Stay signed in on this device**. This also selects **Remember token**. Signing out turns off automatic sign-in and keeps the token for manual sign-in. To remove the token from this device, clear **Remember token** on the sign-in screen for that server.
+   By default, sign-in lasts for the current session. Select **Remember token** to keep one login token in your operating system’s credential store. Tokens saved by earlier versions also work. To use the token at a different address, enter the new address and select **Connect and sign in**.
+
+   Select **Stay signed in on this device** to remember the token and reconnect on startup to the last address where you signed in successfully. Signing out turns off automatic sign-in and keeps the token. Clear **Remember token** on the sign-in screen at any time to remove it.
 
 2. If your library is empty, the server operator can open **Settings → Music sources**, add a directory from the server's allowed locations and follow the scan. When connected remotely, the directory picker shows paths on the server.
 3. Open the track list to search across all sources. Switch to artists, albums, genres or folders to browse by source. Double-click a track to play. The bottom bar includes the queue, mini player and desktop lyrics. Drag the progress indicator to seek on supported byte-range streams.

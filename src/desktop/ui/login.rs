@@ -87,21 +87,19 @@ impl Login {
         let dark = ui.visuals().dark_mode;
         style::note(ui);
         ui.add_space(18.);
-        let address = field::Field::Endpoint.show(ui, &mut self.endpoint, !state.busy);
-        if address.changed()
-            || state
-                .error
-                .as_deref()
-                .is_some_and(credentials::requires_new_token)
+        field::Field::Endpoint.show(ui, &mut self.endpoint, !state.busy);
+        if state
+            .error
+            .as_deref()
+            .is_some_and(credentials::requires_new_token)
         {
             self.use_saved = false;
         }
-        let same_server =
-            self.endpoint == state.prefs.endpoint && state.prefs.saved_login.is_some();
+        let has_saved_token = state.prefs.saved_login.is_some();
         ui.add_space(6.);
-        // 仅绘制已保存密码的提示。实际令牌只由凭据库读取并向绑定的服务实例提交。
+        // 表单只绘制掩码，提交时才从系统凭据库读取令牌。
         let password = field::Field::Token {
-            saved: self.use_saved && same_server,
+            saved: self.use_saved && has_saved_token,
         }
         .show(ui, &mut self.token, !state.busy);
         if password.changed()
@@ -135,20 +133,18 @@ impl Login {
                 {
                     self.stay_signed_in = false;
                     self.use_saved = false;
-                    if same_server {
-                        state.forget();
-                    }
+                    state.forget();
                 }
                 if style::checkbox(ui, &mut self.stay_signed_in, tr("在此设备上保持登录")).changed()
                 {
                     self.remember_password |= self.stay_signed_in;
-                    if same_server && !self.stay_signed_in {
+                    if !self.stay_signed_in {
                         state.stop_auto_login();
                     }
                 }
             });
         });
-        let saved = self.use_saved && same_server;
+        let saved = self.use_saved && has_saved_token;
         let enabled = !state.busy
             && !self.endpoint.trim().is_empty()
             && (saved || !self.token.trim().is_empty());

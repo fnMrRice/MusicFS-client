@@ -186,3 +186,77 @@ fn scroll_position_survives_pinning_and_unpinning() {
     assert_eq!(after, 15840.);
     assert_eq!(draw(egui::ViewportId::ROOT, None), after);
 }
+
+#[test]
+fn dark_clear_button_paints_theme_feedback_and_a_keyboard_focus_ring() {
+    for theme in ["default", "miku", "tianyi"] {
+        let ctx = egui::Context::default();
+        style::apply(&ctx, "dark", theme);
+        let mut time = 0.;
+        let mut draw = |events, enabled, focus| {
+            time += 0.25;
+            let mut rect = Rect::NOTHING;
+            let mut accent = egui::Color32::TRANSPARENT;
+            let output = ctx.run(
+                egui::RawInput {
+                    events,
+                    time: Some(time),
+                    predicted_dt: 0.25,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(320., 110.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response = clear_button(ui, enabled);
+                        rect = response.rect;
+                        accent = style::accent(ui);
+                        if focus {
+                            response.request_focus();
+                        }
+                    });
+                },
+            );
+            let mut fill = None;
+            let mut edge = Stroke::NONE;
+            let mut ring = false;
+            for painted in output.shapes {
+                if let egui::Shape::Rect(s) = painted.shape {
+                    if s.rect == rect {
+                        fill = Some(s.fill);
+                        edge = s.stroke;
+                    }
+                    if s.rect == rect.expand(2.)
+                        && s.stroke.color == accent
+                        && s.stroke.width >= 1.5
+                    {
+                        ring = true;
+                    }
+                }
+            }
+            (
+                rect,
+                fill.unwrap_or(egui::Color32::TRANSPARENT),
+                edge,
+                ring,
+                accent,
+            )
+        };
+        let (rect, rest, _, _, accent) = draw(vec![], true, false);
+        let pos = rect.center();
+        draw(vec![Event::PointerMoved(pos)], true, false);
+        let (_, hover, stroke, _, _) = draw(vec![], true, false);
+        assert_ne!(hover, rest);
+        assert_eq!(stroke.color, accent);
+        draw(vec![button(pos, true)], true, false);
+        let (_, press, _, _, _) = draw(vec![], true, false);
+        assert_ne!(press, hover);
+        draw(vec![button(pos, false), Event::PointerGone], true, true);
+        let (_, _, _, ring, _) = draw(vec![], true, false);
+        assert!(ring);
+        let (disabled, fill, edge, ring, _) = draw(vec![Event::PointerMoved(pos)], false, false);
+        assert_eq!(disabled, rect);
+        assert_eq!(fill, egui::Color32::TRANSPARENT);
+        assert_eq!(edge.width, 0.);
+        assert!(!ring);
+    }
+}

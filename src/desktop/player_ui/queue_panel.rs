@@ -15,6 +15,37 @@ pub(super) struct PanelResponse {
 #[path = "../../../tests/native/queue_panel.rs"]
 mod tests;
 
+fn clear_button(ui: &mut Ui, enabled: bool) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
+    let accent = style::accent(ui);
+    let mut button = egui::Button::new(RichText::new(tr("清空队列")).size(12.)).frame(dark);
+    if dark && !enabled {
+        button = button.fill(egui::Color32::TRANSPARENT).stroke(Stroke::NONE);
+    }
+    ui.scope(|ui| {
+        if dark && enabled {
+            let base = style::surface(true);
+            let widgets = &mut ui.visuals_mut().widgets;
+            for (state, strength) in [(&mut widgets.hovered, 0.25), (&mut widgets.active, 0.50)] {
+                state.weak_bg_fill = base.lerp_to_gamma(accent, strength);
+                state.bg_stroke = Stroke::new(1_f32, accent);
+                state.fg_stroke.color = style::highlight(true);
+            }
+        }
+        let response = style::add_button(ui, enabled, button);
+        if dark && enabled && response.has_focus() {
+            ui.painter().rect_stroke(
+                response.rect.expand(2.),
+                8,
+                Stroke::new(1.5_f32, accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+        response
+    })
+    .inner
+}
+
 pub(super) fn show(
     ui: &mut Ui,
     snapshot: &PlayerSnapshot,
@@ -44,11 +75,7 @@ pub(super) fn show(
     });
     let pin = icons::selectable_button(&mut controls, "pin", pin_label, 28., 15., pinned);
     result.toggle_pin = pin.clicked();
-    let clear = style::add_button(
-        &mut controls,
-        !snapshot.queue.is_empty(),
-        egui::Button::new(RichText::new(tr("清空队列")).size(12.)).frame(false),
-    );
+    let clear = clear_button(&mut controls, !snapshot.queue.is_empty());
     if clear.clicked() {
         result.command = Some(PlayerCommand::Clear);
     }

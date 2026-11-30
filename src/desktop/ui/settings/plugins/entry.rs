@@ -62,6 +62,15 @@ pub(super) fn show(
                 .join(" · "),
         );
         row(ui, tr("插件 ID"), &plugin.plugin_id);
+        if purposes.contains("resource-acquisition") {
+            if let Some(protocols) = plugin
+                .builtin
+                .as_ref()
+                .and_then(|v| v.capabilities.as_ref())
+            {
+                row(ui, tr("支持的协议"), protocols.join(" · "));
+            }
+        }
         if purposes.contains("scraper") {
             let fields: BTreeSet<_> = plugin
                 .builtin

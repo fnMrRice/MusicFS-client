@@ -142,6 +142,7 @@ pub(super) fn purpose(value: &str) -> &str {
         "" => "未分类",
         "music-source" => "音乐源",
         "content-type" => "内容类型",
+        "resource-acquisition" => "资源获取",
         "audio-codec" => "音频编解码",
         "audio-processing" => "音频处理",
         "audio-analysis" => "音频分析",

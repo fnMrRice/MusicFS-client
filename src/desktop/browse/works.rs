@@ -21,6 +21,13 @@ pub(super) struct Works {
 }
 
 impl Works {
+    pub(super) fn open(&mut self, kind: &str, id: &str) {
+        *self = Self {
+            kind: kind.into(),
+            detail: Some(Detail::new(id.into())),
+            ..Default::default()
+        };
+    }
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -192,6 +199,13 @@ pub(super) struct History {
 }
 
 impl History {
+    pub(super) fn open(&mut self, kind: &str, id: &str) {
+        *self = Self {
+            kind: kind.into(),
+            detail: Some(Detail::new(id.into())),
+            ..Default::default()
+        };
+    }
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -210,7 +224,15 @@ impl History {
                 self.detail = None;
             } else {
                 ui.add_space(10.0);
-                return detail.show(ui, svc, artwork, kind);
+                let origin = musicfs_player_core::PlaybackOrigin {
+                    kind: musicfs_player_core::OriginKind::Recent,
+                    id: detail.id().to_owned(),
+                    local_route: kind.id.clone(),
+                    ..Default::default()
+                };
+                return detail
+                    .show(ui, svc, artwork, kind)
+                    .map(|a| a.from_origin(&origin));
             }
         }
         self.data.poll();

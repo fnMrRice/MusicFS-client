@@ -10,9 +10,11 @@ mod login;
 mod matching;
 mod navigation;
 mod notifications;
+mod origins;
 mod pages;
 pub(crate) mod playlist_tracks;
 mod playlists;
+mod queue_actions;
 mod settings;
 mod shell;
 pub(crate) mod style;
@@ -51,7 +53,7 @@ use crate::{
     model::{DesktopState, Preferences},
     player_ui::{BarChange, PlayerUi},
 };
-use actions::Actions;
+pub(crate) use actions::Actions;
 pub(crate) use artwork::Artwork;
 pub(crate) use catalog::card_grid;
 use catalog::Catalog;
@@ -61,6 +63,7 @@ use eframe::egui;
 use musicfs_player_core::{FadeSettings, PlaybackMode, PlayerCommand};
 use musicfs_server_adapter::Playlist;
 use navigation::Screen;
+pub(crate) use origins::label as origin_label;
 pub(crate) use table::{online_tracks, OnlineRowAction};
 
 // 在当前滚动容器里为列表末尾留出位置，短列表和滚动到底部时都会触发续页。
@@ -90,6 +93,7 @@ struct SignedUi {
     import_notifications: notifications::ImportNotifications,
     local_playlists: playlists::local::LocalPlaylists,
     actions: Actions,
+    queue_lookup: Option<crate::task::Task<(musicfs_player_core::Track, bool)>>,
     works_closed: bool,
     mine_closed: bool,
     lists_closed: bool,
@@ -294,6 +298,7 @@ impl SignedUi {
             self.catalog.reset_tracks();
         }
         self.lists.poll();
+        self.poll_queue_lookup(ctx, svc);
         self.playlists.sync_sources(ctx, svc);
         if !self.lists.started {
             self.load_lists(ctx, svc);
@@ -306,12 +311,11 @@ impl SignedUi {
         }
         let bar_change = self.player.show(
             ctx,
-            svc.player,
-            svc.server,
-            svc.runtime,
+            svc,
             prefs.audio.volume,
             prefs.audio.last_volume,
-            |ui, track| self.actions.player_favorite(ui, svc, track),
+            &mut self.actions,
+            &mut self.catalog.artwork,
         );
         if self
             .shell
@@ -321,9 +325,15 @@ impl SignedUi {
             self.sidebar(ctx, svc);
         }
         let dark = ctx.style().visuals.dark_mode;
-        let mut action = bar_change.map(|change| match change {
-            BarChange::Volume(v) => HostAction::Audio(crate::model::audio::AudioAction::Volume(v)),
-            BarChange::PlaybackMode(mode) => HostAction::PlaybackMode(mode),
+        let mut action = bar_change.and_then(|change| match change {
+            BarChange::Volume(v) => Some(HostAction::Audio(
+                crate::model::audio::AudioAction::Volume(v),
+            )),
+            BarChange::PlaybackMode(mode) => Some(HostAction::PlaybackMode(mode)),
+            BarChange::Queue(row) => {
+                self.queue_row_action(ctx, svc, row);
+                None
+            }
         });
         egui::CentralPanel::default()
             .frame(

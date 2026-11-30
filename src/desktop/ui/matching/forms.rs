@@ -11,6 +11,7 @@ pub(super) fn review(
     items: &[Evidence],
     enabled: bool,
     playback_error: &mut Option<String>,
+    origin: &musicfs_player_core::PlaybackOrigin,
 ) -> bool {
     let (help, button) = match action {
         Decision::Unlink(_) => (
@@ -46,7 +47,7 @@ pub(super) fn review(
         );
     }
     for source in items {
-        source.show(ui, svc, playback_error, lookup);
+        source.show(ui, svc, playback_error, lookup, origin);
     }
     style::add_button(ui, valid && enabled, egui::Button::new(tr(button))).clicked()
 }

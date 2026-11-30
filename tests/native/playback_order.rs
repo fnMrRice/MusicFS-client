@@ -272,3 +272,70 @@ fn silent_wav_ends_on_the_default_output_in_each_mode() {
         eprintln!("{mode:?} on the default audio output: {played:?}");
     }
 }
+
+#[test]
+fn queue_restore_replay_priority_and_removal_keep_the_original_page() {
+    use crate::{OriginKind, PlaybackOrigin};
+    let from_search = PlaybackOrigin {
+        query: "First search".into(),
+        ..PlaybackOrigin::new(OriginKind::Search)
+    };
+    let from_playlist = PlaybackOrigin::named(OriginKind::Playlist, "list", "Saved songs");
+    let a = track("a").from_origin(&from_search);
+    let b = track("b").from_origin(&from_playlist);
+    let mut explicit = a.clone();
+    explicit.forced_source_track_id = Some("recording".into());
+    let mut actor = Actor::new(Worker::new(|_| Err("Unused test loader".into())).unwrap());
+    let (save, saved) = std::sync::mpsc::channel();
+    actor
+        .apply(Operation::Restore(
+            vec![a.clone(), b, explicit],
+            Some(1),
+            Box::new(move |q, i| {
+                save.send((q.to_vec(), i)).unwrap();
+            }),
+        ))
+        .unwrap();
+    assert_eq!(actor.snapshot().status, Status::Idle);
+    assert_eq!(actor.snapshot().index, Some(1));
+    assert_eq!(
+        actor.snapshot().queue[1].playback_origin.as_ref(),
+        Some(&from_playlist)
+    );
+    actor.command(PlayerCommand::Select { index: 0 }).unwrap();
+    assert_eq!(
+        actor.snapshot().queue[0].playback_origin.as_ref(),
+        Some(&from_search)
+    );
+    actor
+        .apply(Operation::PlayTrack(a.clone().from_origin(&from_playlist)))
+        .unwrap();
+    assert_eq!(
+        actor.snapshot().queue[0].playback_origin.as_ref(),
+        Some(&from_playlist)
+    );
+    actor
+        .apply(Operation::Enqueue {
+            tracks: vec![a],
+            next: true,
+        })
+        .unwrap();
+    assert_eq!(
+        actor.snapshot().queue[0].playback_origin.as_ref(),
+        Some(&from_search)
+    );
+    actor.command(PlayerCommand::Remove { index: 1 }).unwrap();
+    actor.advance(false).unwrap();
+    let mut identity = (Default::default(), None);
+    actor.save_queue(&mut identity);
+    let (items, selected) = saved.recv().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(selected, Some(1));
+    assert_eq!(
+        items[1].forced_source_track_id.as_deref(),
+        Some("recording")
+    );
+    assert_eq!(items[1].playback_origin.as_ref(), Some(&from_search));
+    actor.save_queue(&mut identity);
+    assert!(saved.try_recv().is_err());
+}

@@ -23,8 +23,21 @@ pub enum BrowseAction {
     Next(Track),
     PlayAll(Vec<Track>),
     OpenCredit(crate::ui::CreditLink),
+    OpenOrigin(musicfs_player_core::PlaybackOrigin),
 }
 
+impl BrowseAction {
+    fn from_origin(self, origin: &musicfs_player_core::PlaybackOrigin) -> Self {
+        match self {
+            Self::Play(t) => Self::Play(t.from_origin(origin)),
+            Self::Next(t) => Self::Next(t.from_origin(origin)),
+            Self::PlayAll(ts) => {
+                Self::PlayAll(ts.into_iter().map(|t| t.from_origin(origin)).collect())
+            }
+            other => other,
+        }
+    }
+}
 #[derive(Default)]
 pub struct BrowseUi {
     types: Resource<Vec<WorkType>>,
@@ -59,6 +72,15 @@ impl BrowseUi {
         self.recommendations = Recommendations::default();
     }
 
+    pub(crate) fn open_recommendation(&mut self, o: &musicfs_player_core::PlaybackOrigin) {
+        self.recommendations.open(o);
+    }
+    pub(crate) fn open_work_history(&mut self, kind: &str, id: &str) {
+        self.history.open(kind, id);
+    }
+    pub(crate) fn open_work(&mut self, kind: &str, id: &str) {
+        self.works.open(kind, id);
+    }
     pub fn recommendations(
         &mut self,
         ui: &mut egui::Ui,

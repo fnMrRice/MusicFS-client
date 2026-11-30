@@ -119,14 +119,17 @@ async fn favorites_and_playlists_store_track_references() {
 
     let name = key();
     let operation = key();
-    session
-        .add_track_reference(None, &name, &track.id, &operation)
+    let origin = serde_json::json!({"kind":"search","query":"Fixture title"});
+    let body = session
+        .prepare_track_references(None, &name, std::slice::from_ref(&track.id), Some(&origin))
         .await
         .unwrap();
-    session
-        .add_track_reference(None, &name, &track.id, &operation)
-        .await
-        .unwrap();
+    for _ in 0..2 {
+        session
+            .submit_track_references(None, &body, &operation)
+            .await
+            .unwrap();
+    }
     let playlists = session.playlists(None).await.unwrap();
     assert_eq!(playlists.items.iter().filter(|p| p.name == name).count(), 1);
     let list = playlists.items.iter().find(|p| p.name == name).unwrap();
@@ -140,6 +143,8 @@ async fn favorites_and_playlists_store_track_references() {
         .unwrap();
     let bindings = detail["bindings"].as_array().unwrap();
     assert_eq!(bindings.len(), 2);
+    assert_eq!(bindings[0]["entries"][0]["addedFrom"], origin);
+    assert!(bindings[1]["entries"][0]["addedFrom"].is_null());
     assert_eq!(bindings[0]["entries"][0]["source"]["trackId"], track.id);
     assert!(bindings[0]["entries"][0]["source"]["forcedSourceTrackId"].is_null());
     assert!(bindings[1]["entries"][0]["source"]["forcedSourceTrackId"].is_null());
@@ -153,6 +158,7 @@ async fn favorites_and_playlists_store_track_references() {
         .unwrap()
         .items;
     assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].added_from.as_ref(), Some(&origin));
     assert!(saved
         .iter()
         .all(|t| t.id == track.id && t.forced_source_track_id.is_none()));

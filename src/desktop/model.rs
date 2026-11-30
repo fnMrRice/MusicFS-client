@@ -6,6 +6,8 @@ use musicfs_player_core::{FadeSettings, PlaybackMode};
 pub mod audio;
 #[path = "model/credentials.rs"]
 pub(crate) mod credentials;
+#[path = "model/queue.rs"]
+mod queue;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -362,6 +364,16 @@ impl DesktopState {
                 self.prefs.endpoint = old_endpoint;
                 active.new_login.take();
                 active.saved_login = None;
+            }
+        }
+        if let Some(dir) = self
+            .settings_file
+            .as_deref()
+            .and_then(std::path::Path::parent)
+        {
+            if let Err(error) = queue::attach(&active.player, &active.server.info.instance_id, dir)
+            {
+                self.error = Some(error);
             }
         }
         self.connection = Some(active);

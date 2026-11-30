@@ -19,6 +19,7 @@ struct Page {
 #[derive(Default)]
 pub(super) struct Search {
     open: bool,
+    reload: bool,
     draft: String,
     query: String,
     results: Vec<TrackInfo>,
@@ -30,6 +31,15 @@ pub(super) struct Search {
     notice: Option<String>,
 }
 impl Search {
+    pub(super) fn restore(&mut self, query: &str) {
+        *self = Self {
+            open: true,
+            reload: true,
+            draft: query.into(),
+            query: query.into(),
+            ..Default::default()
+        };
+    }
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, instance: &Value) {
         if style::link(ui, tr("打开链接或编号")).clicked() {
             self.open = !self.open;
@@ -75,7 +85,7 @@ impl Search {
                 "输入公开视频 BV/AV、au 编号或完整链接；暂不支持关键词搜索。",
             ));
         }
-        let mut load = false;
+        let mut load = std::mem::take(&mut self.reload);
         ui.horizontal(|ui| {
             let edit = ui.add(
                 egui::TextEdit::singleline(&mut self.draft)
@@ -190,9 +200,17 @@ impl Search {
         if let Some((hit, play)) = action {
             let (s, id) = (svc.server.clone(), instance_id.to_owned());
             self.notice = None;
+            let origin = musicfs_player_core::PlaybackOrigin {
+                kind: musicfs_player_core::OriginKind::Search,
+                query: self.query.clone(),
+                provider_instance_id: id.clone(),
+                ..Default::default()
+            };
             self.resolved.start(ui, svc, async move {
                 Ok((
-                    crate::ui::resolve_online_queue_track(&s, &id, hit).await?,
+                    crate::ui::resolve_online_queue_track(&s, &id, hit)
+                        .await?
+                        .from_origin(&origin),
                     play,
                 ))
             });

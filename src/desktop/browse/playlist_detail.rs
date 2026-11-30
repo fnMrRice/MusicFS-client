@@ -20,6 +20,7 @@ enum Playback {
 }
 
 pub(crate) struct Detail {
+    pub(super) recommendation: bool,
     instance: String,
     account: String,
     source_name: String,
@@ -45,6 +46,7 @@ impl Detail {
         source_name: String,
     ) -> Self {
         Self {
+            recommendation: false,
             instance: instance.into(),
             account: account.into(),
             source_name: if source_name.trim().is_empty() || source_name == instance {
@@ -249,6 +251,9 @@ impl Detail {
                 .track
                 .clone()
                 .map(|track| (track, Playback::Next)),
+            Some(crate::ui::OnlineRowAction::Origin(origin)) => {
+                return Some(BrowseAction::OpenOrigin(origin))
+            }
             Some(crate::ui::OnlineRowAction::Credit(link)) => {
                 return Some(BrowseAction::OpenCredit(link))
             }
@@ -294,6 +299,19 @@ impl Detail {
             self.account.clone(),
             self.external.clone(),
         );
+        use musicfs_player_core::{OriginKind, PlaybackOrigin};
+        let origin = PlaybackOrigin {
+            kind: if self.recommendation {
+                OriginKind::Recommendation
+            } else {
+                OriginKind::Playlist
+            },
+            name: self.playlist().map(|p| p.title.clone()).unwrap_or_default(),
+            provider_instance_id: instance.clone(),
+            platform_id: external.clone(),
+            local_route: account.clone(),
+            ..Default::default()
+        };
         self.playback.start(ui.ctx(), svc.runtime, async move {
             let mut seen = HashSet::new();
             while let Some(after) = cursor.take() {
@@ -317,10 +335,9 @@ impl Detail {
             let ids = server
                 .playlist_track_ids(&instance, &account, &entries)
                 .await?;
-            let mut tracks = ids
-                .into_iter()
-                .zip(entries)
-                .map(|(id, entry)| crate::ui::online_playlist_track(id, entry));
+            let mut tracks = ids.into_iter().zip(entries).map(|(id, entry)| {
+                crate::ui::online_playlist_track(id, entry).from_origin(&origin)
+            });
             let mut first = || {
                 tracks
                     .next()

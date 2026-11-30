@@ -11,7 +11,7 @@ pub(super) struct PlayingSource {
 }
 
 impl PlayingSource {
-    fn track_id<'a>(
+    pub(super) fn track_id<'a>(
         &'a mut self,
         ctx: &egui::Context,
         svc: Services<'_>,
@@ -48,6 +48,23 @@ impl PlayingSource {
 }
 
 impl Actions {
+    pub(crate) fn queue_favorite_state(
+        &mut self,
+        ui: &egui::Ui,
+        svc: Services<'_>,
+        track: &Track,
+    ) -> Option<bool> {
+        if self.busy() {
+            return None;
+        }
+        let id = self
+            .queue_source
+            .track_id(ui.ctx(), svc, track)
+            .ok()
+            .flatten()?;
+        self.favorites.contains(id, false)
+    }
+
     pub fn player_favorite(&mut self, ui: &mut egui::Ui, svc: Services<'_>, track: &Track) {
         let busy = self.busy();
         let id = match self.playing_source.track_id(ui.ctx(), svc, track) {

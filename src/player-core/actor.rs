@@ -26,11 +26,17 @@ mod playback_order_tests;
 
 pub fn run(receiver: Receiver<Request>, decoder: Worker) {
     let mut player = Actor::new(decoder);
+    let mut saved = (
+        std::sync::Arc::downgrade(&player.state.queue),
+        player.state.index,
+    );
     loop {
         player.poll();
+        player.save_queue(&mut saved);
         match receiver.recv_timeout(Duration::from_millis(30)) {
             Ok(Request::Full(op, reply)) => {
                 let result = player.apply(op).map(|_| player.snapshot());
+                player.save_queue(&mut saved);
                 let _ = reply.send(result);
             }
             Ok(Request::Presentation(reply)) => {
@@ -45,6 +51,7 @@ pub fn run(receiver: Receiver<Request>, decoder: Worker) {
 
 struct Actor {
     instance: u64,
+    observe_queue: Option<crate::QueueObserver>,
     state: PlayerSnapshot,
     order: QueueOrder,
     decoder: Worker,
@@ -65,6 +72,7 @@ impl Actor {
         static NEXT_INSTANCE: AtomicU64 = AtomicU64::new(1);
         Self {
             instance: NEXT_INSTANCE.fetch_add(1, Ordering::Relaxed),
+            observe_queue: None,
             state: PlayerSnapshot::default(),
             order: QueueOrder::default(),
             decoder,
@@ -126,6 +134,19 @@ impl Actor {
     }
     fn apply(&mut self, op: Operation) -> Result<(), String> {
         match op {
+            Operation::Restore(tracks, index, observer) => {
+                if self.observe_queue.is_some() || !self.state.queue.is_empty() {
+                    return Err("Queue is already initialized.".into());
+                }
+                self.enqueue(tracks, false)?;
+                if let Some(i) = index.filter(|i| *i < self.state.queue.len()) {
+                    self.state.index = Some(i);
+                    self.order.select(i, &self.state);
+                    self.state.duration_ms = self.state.queue[i].duration_ms;
+                }
+                self.observe_queue = Some(observer);
+                Ok(())
+            }
             Operation::Snapshot => Ok(()),
             Operation::PlayTrack(track) => self.play_track(track),
             Operation::Enqueue { tracks, next } => self.enqueue(tracks, next),
@@ -134,6 +155,15 @@ impl Actor {
         }
     }
 
+    fn save_queue(&self, saved: &mut (std::sync::Weak<Vec<Track>>, Option<usize>)) {
+        if let Some(save) = &self.observe_queue {
+            let current = std::sync::Arc::downgrade(&self.state.queue);
+            if !saved.0.ptr_eq(&current) || saved.1 != self.state.index {
+                save(&self.state.queue, self.state.index);
+                *saved = (current, self.state.index);
+            }
+        }
+    }
     fn stop_output(&mut self) {
         self.reset_media(false, 0);
     }

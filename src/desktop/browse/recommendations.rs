@@ -19,6 +19,18 @@ pub(super) struct Recommendations {
 }
 
 impl Recommendations {
+    pub(super) fn open(&mut self, o: &musicfs_player_core::PlaybackOrigin) {
+        let mut d = Detail::new(
+            &o.provider_instance_id,
+            &o.local_route,
+            &o.platform_id,
+            None,
+            true,
+            String::new(),
+        );
+        d.recommendation = true;
+        self.selected = Some(d);
+    }
     pub fn show(
         &mut self,
         ui: &mut egui::Ui,

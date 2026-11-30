@@ -50,6 +50,7 @@ impl Evidence {
         svc: Services<'_>,
         error: &mut Option<String>,
         lookup: &dyn Fn(&str) -> String,
+        origin: &musicfs_player_core::PlaybackOrigin,
     ) {
         let title = self
             .title
@@ -88,6 +89,8 @@ impl Evidence {
                         .track_id
                         .clone()
                         .unwrap_or_else(|| self.source_track_id.clone()),
+                    artist_ids: vec![],
+                    playback_origin: Some(origin.clone()),
                     source_only: self.track_id.is_none(),
                     title: title.into(),
                     artists: self.artists.clone().unwrap_or_default(),

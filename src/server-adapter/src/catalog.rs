@@ -60,6 +60,7 @@ struct SourceDisplay {
 #[serde(rename_all = "camelCase")]
 struct Entry {
     entry_id: String,
+    added_from: Option<serde_json::Value>,
     source: Reference,
 }
 #[derive(Deserialize)]
@@ -281,7 +282,9 @@ impl ServerSession {
                 .map_err(|_| "Unable to read playlist entry.")?;
             self.ensure_active()?;
             if !matches!(reply.status().as_u16(), 403 | 404) {
-                return Ok(decode::<MusicTrack>(reply).await?.into_track(None));
+                let mut track = decode::<MusicTrack>(reply).await?.into_track(None);
+                track.added_from = entry.added_from;
+                return Ok(track);
             }
         }
         let id = r
@@ -293,6 +296,7 @@ impl ServerSession {
             title: id.clone(),
             id,
             unresolved: true,
+            added_from: entry.added_from,
             ..Track::default()
         })
     }

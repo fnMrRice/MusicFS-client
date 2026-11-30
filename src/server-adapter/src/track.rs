@@ -54,6 +54,8 @@ pub struct Track {
     pub sources: Option<SourceGroup>,
     pub forced_source_track_id: Option<String>,
     pub unresolved: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_from: Option<serde_json::Value>,
 }
 
 impl Track {
@@ -133,6 +135,7 @@ impl MusicTrack {
             cover_object_id,
             sources: self.selected_source,
             forced_source_track_id: forced,
+            added_from: None,
             unresolved: false,
         }
     }

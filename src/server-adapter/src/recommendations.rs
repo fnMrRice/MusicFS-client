@@ -77,6 +77,8 @@ impl Source {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ObservedEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added_from: Option<serde_json::Value>,
     pub position: u64,
     #[serde(default, skip_serializing)]
     added_at_ms: u64,
@@ -89,6 +91,7 @@ pub struct ObservedEntry {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TrackItem {
+    added_from: Option<serde_json::Value>,
     position: u64,
     external_id: String,
     track: Option<TrackInfo>,
@@ -205,6 +208,7 @@ impl ServerSession {
                     .map(|item| ObservedEntry {
                         position: item.position,
                         added_at_ms: 0,
+                        added_from: item.added_from,
                         external_track_id: item.external_id,
                         unavailable: item.track.is_none(),
                         track: item.track,

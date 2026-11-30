@@ -141,9 +141,11 @@ impl SignedUi {
             self.player.status(),
         ) {
             self.open_credit(link);
+        } else if let Some(origin) = self.catalog.origin_navigation.take() {
+            self.open_origin(&origin);
         }
     }
-    fn open_credit(&mut self, link: crate::ui::CreditLink) {
+    pub(super) fn open_credit(&mut self, link: crate::ui::CreditLink) {
         self.navigate(Screen::Library);
         self.catalog.open_credit(link.tab, link.id, link.name);
     }
@@ -156,6 +158,10 @@ impl SignedUi {
         use crate::browse::BrowseAction;
         if let Some(request) = request {
             let result = match request {
+                BrowseAction::OpenOrigin(origin) => {
+                    self.open_origin(&origin);
+                    return;
+                }
                 BrowseAction::OpenCredit(link) => {
                     self.open_credit(link);
                     return;

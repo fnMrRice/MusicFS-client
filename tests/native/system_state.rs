@@ -7,6 +7,8 @@ fn fixture() -> PlayerSnapshot {
         title: "Title".into(),
         artists: vec!["A".into(), "B".into()],
         album: Some("Album".into()),
+        artist_ids: vec![],
+        playback_origin: None,
         source_only: false,
         source_track_id: None,
         version_name: None,

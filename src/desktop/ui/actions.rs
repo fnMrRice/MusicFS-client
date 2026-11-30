@@ -24,6 +24,7 @@ enum Change {
 struct Editor {
     track: Track,
     other_refs: Vec<String>,
+    added_from: Option<serde_json::Value>,
     prepared: Option<serde_json::Value>,
     target_id: Option<String>,
     name: String,
@@ -33,6 +34,7 @@ struct Editor {
 #[derive(Default)]
 pub struct Actions {
     playing_source: player_favorite::PlayingSource,
+    queue_source: player_favorite::PlayingSource,
     pending: Option<Task<Change>>,
     editor: Option<Editor>,
     rebuild_key: Option<(String, u64, String)>,
@@ -50,10 +52,20 @@ impl Actions {
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
-    pub fn open(&mut self, track: &Track, lists: &[Playlist]) {
-        self.open_many(std::slice::from_ref(track), lists);
+    pub fn open(
+        &mut self,
+        track: &Track,
+        lists: &[Playlist],
+        origin: Option<&musicfs_player_core::PlaybackOrigin>,
+    ) {
+        self.open_many(std::slice::from_ref(track), lists, origin);
     }
-    pub fn open_many(&mut self, tracks: &[Track], lists: &[Playlist]) {
+    pub fn open_many(
+        &mut self,
+        tracks: &[Track],
+        lists: &[Playlist],
+        origin: Option<&musicfs_player_core::PlaybackOrigin>,
+    ) {
         let Some((track, others)) = tracks.split_first() else {
             return;
         };
@@ -61,6 +73,7 @@ impl Actions {
             let mut seen = std::collections::HashSet::from([track.id.as_str()]);
             self.editor = Some(Editor {
                 prepared: None,
+                added_from: origin.map(super::origins::playlist_entry),
                 track: track.clone(),
                 other_refs: others
                     .iter()
@@ -109,12 +122,21 @@ impl Actions {
         }));
     }
     pub fn toggle(&mut self, ui: &egui::Ui, svc: Services<'_>, id: String, value: bool) {
+        self.toggle_at(ui.ctx(), svc, id, value);
+    }
+    pub(super) fn toggle_at(
+        &mut self,
+        ctx: &egui::Context,
+        svc: Services<'_>,
+        id: String,
+        value: bool,
+    ) {
         if self.busy() {
             return;
         }
         let server = svc.server.clone();
         self.notice = None;
-        self.pending = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
+        self.pending = Some(Task::spawn(svc.runtime, ctx, async move {
             server.set_favorite(&id, value).await?;
             Ok(Change::Favorite(id, value))
         }));
@@ -304,7 +326,8 @@ impl Actions {
                         ed.retry = Some((target.clone(), key.clone()));
                         let mut refs = vec![ed.track.id.clone()];
                         refs.extend(ed.other_refs.iter().cloned());
-                        apply = Some((target, key, refs, ed.prepared.take()));
+                        apply =
+                            Some((target, key, refs, ed.added_from.clone(), ed.prepared.take()));
                     }
                     close = style::add_button(ui, !busy, egui::Button::new(tr("取消"))).clicked();
                 });
@@ -312,7 +335,7 @@ impl Actions {
         if close {
             self.editor = None;
         }
-        if let Some((target, key, refs, prepared)) = apply {
+        if let Some((target, key, refs, added_from, prepared)) = apply {
             self.notice = None;
             let server = svc.server.clone();
             self.pending = Some(Task::spawn(svc.runtime, ctx, async move {
@@ -324,7 +347,7 @@ impl Actions {
                     Some(body) => body,
                     None => {
                         server
-                            .prepare_track_references(existing, name, &refs)
+                            .prepare_track_references(existing, name, &refs, added_from.as_ref())
                             .await?
                     }
                 };

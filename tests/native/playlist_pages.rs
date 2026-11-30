@@ -99,7 +99,7 @@ fn opens_playlist_from_second_page_after_refreshing_the_directory() {
         screen.lists.next.is_some()
     });
     assert!(!screen.lists.items.iter().any(|p| p.id == target.id));
-    screen.actions.open(&track, &screen.lists.items);
+    screen.actions.open(&track, &screen.lists.items, None);
     // 等待编辑窗口完成初次测量后，在目标歌单下拉框内滚到底部。
     frame(&mut screen, &ctx, svc, vec![]);
     let tree = frame(&mut screen, &ctx, svc, vec![]);

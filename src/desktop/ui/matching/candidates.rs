@@ -84,6 +84,7 @@ impl Candidates {
         locked: bool,
         preview_error: &mut Option<String>,
         lookup: &dyn Fn(&str) -> String,
+        origin: &musicfs_player_core::PlaybackOrigin,
     ) -> Option<Choice> {
         let mut choice = None;
         if self.task.is_none() && self.error.is_none() && self.revision.is_none() {
@@ -142,13 +143,13 @@ impl Candidates {
                 if ui.available_width() > 390.0 {
                     ui.columns(2, |columns| {
                         c.left_track
-                            .show(&mut columns[0], svc, preview_error, lookup);
+                            .show(&mut columns[0], svc, preview_error, lookup, origin);
                         c.right_track
-                            .show(&mut columns[1], svc, preview_error, lookup);
+                            .show(&mut columns[1], svc, preview_error, lookup, origin);
                     });
                 } else {
-                    c.left_track.show(ui, svc, preview_error, lookup);
-                    c.right_track.show(ui, svc, preview_error, lookup);
+                    c.left_track.show(ui, svc, preview_error, lookup, origin);
+                    c.right_track.show(ui, svc, preview_error, lookup, origin);
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(tr("核对评分：{0}").replace("{0}", &c.score.to_string()));

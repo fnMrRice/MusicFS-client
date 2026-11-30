@@ -3,7 +3,7 @@ use super::{
     header,
     layout::Columns,
     time, view,
-    widgets::{contents, credit, label, title_control, TitleControl},
+    widgets::{contents, credit, entry_origin, label, origin_link, title_control, TitleControl},
 };
 use crate::ui::CreditLink;
 use crate::{
@@ -17,6 +17,7 @@ pub(crate) enum OnlineRowAction {
     Play(usize),
     Next(usize),
     Credit(CreditLink),
+    Origin(musicfs_player_core::PlaybackOrigin),
 }
 
 pub(crate) fn online_tracks(
@@ -82,7 +83,11 @@ pub(crate) fn online_tracks(
                 (Some(title), true) => (title, tr("曲目已失效")),
                 (title, false) => (title.unwrap_or(&entry.external_track_id), compact_detail),
             };
-            if subtitle.is_empty() {
+            if let Some(origin) = entry_origin(entry.added_from.as_ref()) {
+                if origin_link(ui, subtitle_rect, &origin) {
+                    action = Some(OnlineRowAction::Origin(origin));
+                }
+            } else if subtitle.is_empty() {
                 name_rect =
                     name_rect.translate(egui::vec2(0., rect.center().y - name_rect.center().y));
             } else {

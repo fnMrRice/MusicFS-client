@@ -107,8 +107,16 @@ impl Detail {
         });
         let copy = &data.packages[self.copy];
         ui.add_space(6.);
+        let origin = musicfs_player_core::PlaybackOrigin {
+            kind: musicfs_player_core::OriginKind::Library,
+            id: data.work.work_id.clone(),
+            name: data.work.title.clone(),
+            local_route: format!("work/{}", kind.id),
+            ..Default::default()
+        };
         ui.push_id(&copy.id, |ui| show_audio(ui, copy, svc, artwork))
             .inner
+            .map(|a| a.from_origin(&origin))
     }
 }
 
@@ -180,6 +188,8 @@ fn group_queue(nodes: &[&AudioNode], selected: Option<&str>) -> Option<BrowseAct
         }
         let track = Track {
             id: source.clone(),
+            artist_ids: vec![],
+            playback_origin: None,
             source_only: true,
             title: node.title.clone(),
             artists: node.artists.clone(),

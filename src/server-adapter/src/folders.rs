@@ -1,13 +1,13 @@
 use crate::{check_id, decode, Result, ServerSession};
 use reqwest::Method;
-use serde::{de::DeserializeOwned, Deserialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::sync::Arc;
 
 #[cfg(test)]
 #[path = "../../../tests/native/folders.rs"]
 mod tests;
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Folder {
     pub category_id: String,
@@ -19,6 +19,19 @@ pub struct Folder {
     pub track_count: u64,
 }
 
+impl Folder {
+    pub fn for_navigation(id: &str, name: &str, provider: &str) -> Self {
+        Self {
+            category_id: id.into(),
+            kind: "folder".into(),
+            name: name.into(),
+            provider_instance_id: provider.into(),
+            root_id: String::new(),
+            parent_id: Some(String::new()),
+            track_count: 0,
+        }
+    }
+}
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recording {

@@ -30,7 +30,7 @@ impl Connection {
     }
 
     pub async fn close(self) -> Result<(), String> {
-        let stopped = self.player.command(PlayerCommand::Clear);
+        let stopped = self.player.command(PlayerCommand::Stop);
         self.server.logout().await?;
         stopped.map(|_| ())
     }

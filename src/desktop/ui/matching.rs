@@ -15,6 +15,7 @@ use musicfs_server_adapter::{SourceVersion, Track};
 
 #[derive(Default)]
 pub(super) struct Matching {
+    pub origin: musicfs_player_core::PlaybackOrigin,
     selected: Vec<Track>,
     revision: Option<u64>,
     request: Option<Task<u64>>,
@@ -304,6 +305,7 @@ impl Matching {
                                 locked,
                                 &mut self.preview_error,
                                 lookup,
+                                &self.origin,
                             )
                         }
                         Dialog::Review {
@@ -321,6 +323,7 @@ impl Matching {
                                 items,
                                 ready && rev.is_some(),
                                 &mut self.preview_error,
+                                &self.origin,
                             ) {
                                 submit = rev.map(|r| (r, action.clone()));
                             }

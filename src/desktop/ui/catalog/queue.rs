@@ -36,7 +36,9 @@ impl Catalog {
         let Some(query) = self.query.clone() else {
             return;
         };
-        let mut q: Vec<_> = self.tracks.items.iter().filter_map(queue_track).collect();
+        let origin = self.versions.origin.clone();
+        let convert = move |t: &Track| queue_track(t).map(|t| t.from_origin(&origin));
+        let mut q: Vec<_> = self.tracks.items.iter().filter_map(&convert).collect();
         let mut cursor = self.tracks.next.clone();
         if cursor.is_none() {
             match apply_queue(svc, q, append) {
@@ -54,7 +56,7 @@ impl Catalog {
                             return Err(tr("服务器分页未向前推进。").into());
                         }
                         let page = query.fetch(&server, Some(&after)).await?;
-                        q.extend(page.items.iter().filter_map(queue_track));
+                        q.extend(page.items.iter().filter_map(&convert));
                         cursor = page.next_cursor;
                     }
                     Ok(q)

@@ -59,6 +59,21 @@ impl QueueOrder {
         }
     }
 
+    pub fn remove(&mut self, removed: usize) {
+        let remap = |i: &mut usize| {
+            if *i == removed {
+                return false;
+            }
+            if *i > removed {
+                *i -= 1;
+            }
+            true
+        };
+        self.priority.retain_mut(remap);
+        self.remaining.retain_mut(remap);
+        self.forward.retain_mut(remap);
+        self.history.retain_mut(remap);
+    }
     pub fn select(&mut self, target: usize, state: &PlayerSnapshot) {
         self.priority.retain(|&index| index != target);
         if state.playback_mode == PlaybackMode::Shuffle {

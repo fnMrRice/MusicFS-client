@@ -69,11 +69,21 @@ impl Management {
         });
     }
 
+    pub(in crate::ui) fn origin_account(&self, provider: &str) -> Option<String> {
+        self.sources
+            .value
+            .as_ref()?
+            .items
+            .iter()
+            .find(|s| s.instance_id == provider)?
+            .account_id
+            .clone()
+    }
     pub(super) fn source(&self, key: &SourcePlaylist) -> Option<&OnlineSource> {
         self.sources.value.as_ref()?.items.iter().find(|source| {
             source.instance_id == key.instance
-                && source.account_id == key.account
-                && source.available("playlist.list")
+                && (key.account.is_none() || source.account_id == key.account)
+                && (source.available("playlist.list") || source.available("playlist.observe"))
         })
     }
 

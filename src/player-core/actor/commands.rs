@@ -6,6 +6,7 @@ impl Actor {
     pub(super) fn command(&mut self, command: PlayerCommand) -> Result<(), String> {
         match command {
             PlayerCommand::Select { index } => self.select(index),
+            PlayerCommand::Remove { index } => self.remove_track(index),
             PlayerCommand::Play => self.play(),
             PlayerCommand::Pause => {
                 self.pause();

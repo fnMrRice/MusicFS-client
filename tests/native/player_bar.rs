@@ -77,9 +77,14 @@ fn player_bar_positions_and_favorites_follow_the_displayed_track() {
                 ..Default::default()
             },
             |ctx| {
-                panel.show(ctx, &player, &server, rt.handle(), 0.8, 0.8, |ui, track| {
-                    actions.player_favorite(ui, svc, track)
-                });
+                panel.show(
+                    ctx,
+                    svc,
+                    0.8,
+                    0.8,
+                    actions,
+                    &mut crate::ui::Artwork::default(),
+                );
             },
         )
         .platform_output

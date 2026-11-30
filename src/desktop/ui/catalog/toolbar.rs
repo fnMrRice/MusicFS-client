@@ -216,7 +216,11 @@ impl Catalog {
                 {
                     match super::queue::enqueue(
                         svc,
-                        checked.iter().filter_map(queue_track).collect(),
+                        checked
+                            .iter()
+                            .filter_map(queue_track)
+                            .map(|t| t.from_origin(&self.versions.origin))
+                            .collect(),
                     ) {
                         Ok(message) => self.feedback = Some(message),
                         Err(error) => actions.notice = Some((error, true)),
@@ -229,7 +233,7 @@ impl Catalog {
                 )
                 .clicked()
                 {
-                    actions.open_many(checked, lists);
+                    actions.open_many(checked, lists, Some(&self.versions.origin));
                 }
                 if style::add_button(
                     ui,

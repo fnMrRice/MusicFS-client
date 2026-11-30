@@ -1,8 +1,12 @@
 use super::{check_id, Result, ServerSession};
 use serde_json::{json, Value};
 
-fn reference(track_id: &str) -> Result<Value> {
-    Ok(json!({"source":{"trackId":check_id(track_id)?,"sourceTrackId":null,"remoteSourceId":null}}))
+fn reference(track_id: &str, added_from: Option<&Value>) -> Result<Value> {
+    let mut entry = json!({"source":{"trackId":check_id(track_id)?,"sourceTrackId":null,"remoteSourceId":null}});
+    if let Some(origin) = added_from {
+        entry["addedFrom"] = origin.clone();
+    }
+    Ok(entry)
 }
 impl ServerSession {
     pub async fn add_track_reference(
@@ -22,7 +26,9 @@ impl ServerSession {
         tracks: &[String],
         key: &str,
     ) -> Result<()> {
-        let body = self.prepare_track_references(target, name, tracks).await?;
+        let body = self
+            .prepare_track_references(target, name, tracks, None)
+            .await?;
         self.submit_track_references(target.map(|(id, _)| id), &body, key)
             .await
     }
@@ -31,13 +37,14 @@ impl ServerSession {
         target: Option<(&str, u64)>,
         name: &str,
         tracks: &[String],
+        added_from: Option<&Value>,
     ) -> Result<Value> {
         if tracks.is_empty() {
             return Err("The track selection is empty.".into());
         }
         let entries = tracks
             .iter()
-            .map(|id| reference(id))
+            .map(|id| reference(id, added_from))
             .collect::<Result<Vec<_>>>()?;
         let binding = json!({"kind":"local","entries":entries});
         let Some((id, revision)) = target else {
@@ -101,7 +108,7 @@ mod tests {
     #[test]
     fn playlist_references_contain_only_the_track() {
         assert_eq!(
-            reference("song").unwrap(),
+            reference("song", None).unwrap(),
             json!({"source":{"trackId":"song","sourceTrackId":null,"remoteSourceId":null}})
         );
     }

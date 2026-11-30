@@ -11,6 +11,8 @@ mod output_device_tests;
 pub(crate) fn track(id: &str) -> Track {
     Track {
         id: id.into(),
+        artist_ids: vec![],
+        playback_origin: None,
         source_only: false,
         title: id.into(),
         artists: vec![],

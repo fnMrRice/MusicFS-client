@@ -12,7 +12,7 @@ pub(crate) use online::{online_tracks, OnlineRowAction};
 use super::{
     actions::Actions,
     catalog::Catalog,
-    data::{play_row, queue_track, CategoryTab, Services, TrackQuery},
+    data::{queue_track, CategoryTab, Services, TrackQuery},
     style,
 };
 use crate::i18n::tr;
@@ -45,6 +45,8 @@ pub fn tracks(
 ) -> Option<crate::ui::CreditLink> {
     let table_width = view::width(ui);
     data.sync(ui, svc, &query);
+    data.versions.origin = super::origins::catalog(&query, data.category.as_ref(), lists);
+    data.matching.origin = data.versions.origin.clone();
     data.artwork.poll(ui.ctx());
     data.providers.sync(ui, svc);
     if data.table_toolbar(ui, svc, actions, &query, lists) {
@@ -194,6 +196,10 @@ fn apply(
 ) -> Option<crate::ui::CreditLink> {
     let (action, multi) = match event {
         RowEvent::Credit(link) => return Some(link),
+        RowEvent::Origin(origin) => {
+            data.origin_navigation = Some(origin);
+            return None;
+        }
         RowEvent::Action(action, multi) => (action, multi),
     };
     let track = &data.tracks.items[i];
@@ -212,12 +218,21 @@ fn apply(
     } else {
         std::slice::from_ref(track)
     };
-    let queue = || selected.iter().filter_map(queue_track);
+    let origin = &data.versions.origin;
+    let queue = || {
+        selected
+            .iter()
+            .filter_map(queue_track)
+            .map(|t| t.from_origin(origin))
+    };
     let result = match action {
         Action::Play if multi => svc.player.set_queue(queue().collect(), 0).map(|_| ()),
-        Action::Play => play_row(svc.player, &data.tracks.items, i),
+        Action::Play => queue()
+            .next()
+            .ok_or_else(|| tr("此曲目暂无可用音源。").to_owned())
+            .and_then(|t| svc.player.play_track(t).map(|_| ())),
         Action::Next if multi => svc.player.play_next_many(queue().collect()),
-        Action::Next => queue_track(track).map_or(Ok(()), |t| svc.player.play_next(t)),
+        Action::Next => queue().next().map_or(Ok(()), |t| svc.player.play_next(t)),
         Action::Queue => svc.player.enqueue_many(queue().collect()).map(|_| ()),
         Action::Favorite if multi => {
             actions.favorite_many(ui, svc, selected);
@@ -231,9 +246,9 @@ fn apply(
         }
         Action::Add => {
             if multi {
-                actions.open_many(selected, lists)
+                actions.open_many(selected, lists, Some(origin))
             } else {
-                actions.open(track, lists)
+                actions.open(track, lists, Some(origin))
             };
             Ok(())
         }

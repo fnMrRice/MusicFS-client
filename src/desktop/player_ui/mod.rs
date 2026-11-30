@@ -6,17 +6,17 @@ mod lyrics;
 mod queue_dock;
 mod queue_list;
 mod queue_panel;
+mod queue_row;
+pub(crate) use queue_row::RowAction;
 mod queue_window;
 mod windows;
 
-pub(crate) use controls::PLAYBACK_MODES;
 use crate::ui::style;
+pub(crate) use controls::PLAYBACK_MODES;
 use cover::Cover;
 use eframe::egui::{self, Context};
 use musicfs_player_core::{PlaybackMode, Player, PlayerCommand, PlayerSnapshot, Status, Track};
-use musicfs_server_adapter::ServerSession;
 use std::time::{Duration, Instant};
-use tokio::runtime::Handle;
 use windows::Windows;
 
 const TICK: Duration = Duration::from_millis(160);
@@ -24,6 +24,7 @@ const TICK: Duration = Duration::from_millis(160);
 pub(crate) enum BarChange {
     Volume(f32),
     PlaybackMode(PlaybackMode),
+    Queue(RowAction),
 }
 
 #[derive(Default)]
@@ -40,6 +41,9 @@ pub struct PlayerUi {
 }
 
 impl PlayerUi {
+    pub(crate) fn open_queue(&mut self) {
+        self.queue = queue_window::QueueView::Popup;
+    }
     pub fn open_mini(&self, ctx: &Context) {
         self.windows.open_mini(ctx);
     }
@@ -85,13 +89,13 @@ impl PlayerUi {
     pub fn show(
         &mut self,
         ctx: &Context,
-        player: &Player,
-        server: &ServerSession,
-        runtime: &Handle,
+        svc: crate::ui::Services<'_>,
         volume: f32,
         last_volume: f32,
-        favorite: impl FnOnce(&mut egui::Ui, &Track),
+        actions: &mut crate::ui::Actions,
+        artwork: &mut crate::ui::Artwork,
     ) -> Option<BarChange> {
+        let (player, server, runtime) = (svc.player, svc.server, svc.runtime);
         let mut change = None;
         if self.last_poll.is_none_or(|t| t.elapsed() >= TICK) {
             self.poll(player);
@@ -118,7 +122,10 @@ impl PlayerUi {
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(style::sidebar(ctx.style().visuals.dark_mode)))
             .show(ctx, |ui| {
-                let queue_button = self.bar(ui, player, volume, last_volume, &mut change, favorite);
+                let queue_button =
+                    self.bar(ui, player, volume, last_volume, &mut change, |ui, track| {
+                        actions.player_favorite(ui, svc, track)
+                    });
                 if let Some(error) = error {
                     ui.horizontal(|ui| {
                         ui.colored_label(ui.visuals().error_fg_color, error);
@@ -131,11 +138,27 @@ impl PlayerUi {
                 }
                 queue_button
             });
-        if let Some(command) = self
-            .queue
-            .show(ctx, bar.response.rect, &bar.inner, &self.snapshot)
+        artwork.poll(ctx);
+        let mut paint =
+            |ui: &egui::Ui, rect, track: &Track| artwork.paint(ui, rect, svc, track.cover());
+        let mut favorites =
+            |ui: &egui::Ui, track: &Track| actions.queue_favorite_state(ui, svc, track);
+        let mut row = queue_row::RowUi {
+            cover: Some(&mut paint),
+            favorite: Some(&mut favorites),
+            action: None,
+        };
+        if let Some(command) =
+            self.queue
+                .show(ctx, bar.response.rect, &bar.inner, &self.snapshot, &mut row)
         {
             self.run(player, command);
+        }
+        if let Some(action) = row.action {
+            if action.opens_page() {
+                self.queue.return_to_main(ctx);
+            }
+            change = Some(BarChange::Queue(action));
         }
         self.windows.show(ctx, player, server, runtime);
         ctx.request_repaint_after(TICK);

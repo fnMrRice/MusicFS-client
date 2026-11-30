@@ -1,6 +1,6 @@
 use crate::i18n::tr;
 use crate::ui::Services;
-use crate::ui::{actions::Actions, catalog::Catalog, data::play_row, http_fixture};
+use crate::ui::{actions::Actions, catalog::Catalog, http_fixture};
 use eframe::egui;
 use egui::accesskit::{Action, ActionRequest, Role, TreeUpdate};
 use musicfs_player_core::Player;
@@ -41,7 +41,9 @@ fn source_buttons_pin_play_and_queue_without_replacing_the_track_entry() {
     let mut data = Catalog::default();
     let mut actions = Actions::default();
     data.tracks.items.push(track.clone());
-    play_row(&player, &data.tracks.items, 0).unwrap();
+    player
+        .play_track(crate::ui::data::queue_track(&data.tracks.items[0]).unwrap())
+        .unwrap();
     let mut frame = |events| {
         ctx.run(
             egui::RawInput {

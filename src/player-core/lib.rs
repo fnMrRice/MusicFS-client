@@ -1,4 +1,6 @@
 mod actor;
+mod origin;
+pub use origin::{OriginKind, PlaybackOrigin};
 pub mod audio;
 mod decode;
 mod devices;
@@ -92,6 +94,10 @@ pub struct Track {
     pub source_only: bool,
     pub title: String,
     pub artists: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artist_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback_origin: Option<PlaybackOrigin>,
     pub album: Option<String>,
     pub source_track_id: Option<String>,
     pub forced_source_track_id: Option<String>,
@@ -194,9 +200,13 @@ pub enum PlayerCommand {
     AutoVolume { enabled: bool },
     Processing { settings: audio::Processing },
     Select { index: usize },
+    Remove { index: usize },
 }
 
+pub type QueueObserver = Box<dyn Fn(&[Track], Option<usize>) + Send>;
+
 enum Operation {
+    Restore(Vec<Track>, Option<usize>, QueueObserver),
     Snapshot,
     PlayTrack(Track),
     Enqueue { tracks: Vec<Track>, next: bool },
@@ -262,6 +272,15 @@ impl Player {
             .send(Request::Presentation(reply))
             .map_err(|_| "Player is unavailable.")?;
         response.recv().map_err(|_| "Player is unavailable.".into())
+    }
+
+    pub fn restore_queue(
+        &self,
+        tracks: Vec<Track>,
+        index: Option<usize>,
+        observer: QueueObserver,
+    ) -> Reply {
+        self.request(Operation::Restore(tracks, index, observer))
     }
 
     pub fn set_queue(&self, tracks: Vec<Track>, start_index: usize) -> Reply {

@@ -25,7 +25,7 @@ pub(super) fn show(
         &mut paint_cover,
     )?;
     let playlist = &source.items[index].playlist;
-    Some(Detail::new(
+    let mut detail = Detail::new(
         &source.instance_id,
         source.account_id.as_deref().unwrap_or_default(),
         &playlist.external_id,
@@ -34,7 +34,9 @@ pub(super) fn show(
         source
             .label(crate::i18n::language_tags())
             .unwrap_or_default(),
-    ))
+    );
+    detail.recommendation = true;
+    Some(detail)
 }
 
 pub(crate) fn playlist_cards<'a>(

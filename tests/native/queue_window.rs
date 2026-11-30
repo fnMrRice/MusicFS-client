@@ -46,7 +46,13 @@ impl Harness {
             self.bar = bar.response.rect;
             assert!(self
                 .view
-                .show(ctx, self.bar, &bar.inner, &PlayerSnapshot::default())
+                .show(
+                    ctx,
+                    self.bar,
+                    &bar.inner,
+                    &PlayerSnapshot::default(),
+                    &mut Default::default()
+                )
                 .is_none());
         })
     }

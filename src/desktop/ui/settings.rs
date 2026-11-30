@@ -54,6 +54,10 @@ pub(super) fn language_menu(ui: &mut egui::Ui, current: &str) -> Option<String> 
 }
 
 impl Settings {
+    pub(super) fn open_online_search(&mut self, provider: &str, query: &str) {
+        self.tab = 0;
+        self.sources.open_search(provider, query);
+    }
     pub(super) fn open_sources(&mut self) {
         self.tab = 0;
     }

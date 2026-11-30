@@ -288,6 +288,12 @@ pub fn queue_version(track: &Track, version: Option<&str>) -> Option<QueueTrack>
     }
     Some(QueueTrack {
         id: track.id.clone(),
+        artist_ids: track
+            .artist_credits
+            .iter()
+            .map(|credit| credit.id.clone())
+            .collect(),
+        playback_origin: None,
         source_only: false,
         title: track.title.clone(),
         artists: track.artists.clone(),
@@ -310,6 +316,8 @@ pub fn queue_version(track: &Track, version: Option<&str>) -> Option<QueueTrack>
 pub(crate) fn online_playlist_track(id: String, entry: TrackInfo) -> QueueTrack {
     QueueTrack {
         id,
+        artist_ids: vec![],
+        playback_origin: None,
         source_only: false,
         title: entry.title,
         artists: entry.artists,
@@ -338,6 +346,8 @@ pub(crate) async fn resolve_online_queue_track(
 fn online_queue_track(id: String, source: ResolvedOnlineTrack, entry: TrackInfo) -> QueueTrack {
     QueueTrack {
         id,
+        artist_ids: vec![],
+        playback_origin: None,
         source_only: false,
         title: source.title.unwrap_or(entry.title),
         artists: source.artists.unwrap_or(entry.artists),
@@ -349,10 +359,4 @@ fn online_queue_track(id: String, source: ResolvedOnlineTrack, entry: TrackInfo)
         cover_object_id: source.cover_object_id,
         online_cover_path: source.online_cover_path.or(entry.cover_url),
     }
-}
-
-pub fn play_row(player: &Player, rows: &[Track], index: usize) -> Result<(), String> {
-    let selected = rows.get(index).ok_or("Invalid track row.")?;
-    let item = queue_track(selected).ok_or(tr("此曲目暂无可用音源。"))?;
-    player.play_track(item).map(|_| ())
 }

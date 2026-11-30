@@ -20,6 +20,30 @@ pub(super) fn contents(ui: &mut egui::Ui, rect: Rect, id: &str) -> egui::Ui {
     child
 }
 
+pub(super) fn entry_origin(
+    raw: Option<&serde_json::Value>,
+) -> Option<musicfs_player_core::PlaybackOrigin> {
+    serde_json::from_value(raw?.clone()).ok()
+}
+
+pub(super) fn origin_link(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    origin: &musicfs_player_core::PlaybackOrigin,
+) -> bool {
+    let mut cell = contents(ui, rect.shrink2(vec2(8., 0.)), "playlist-entry-origin");
+    let label = tr("来自 {0}").replace("{0}", &crate::ui::origin_label(origin));
+    cell.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+    if !crate::ui::origins::can_open(origin) {
+        cell.add(egui::Label::new(&label).truncate())
+            .on_hover_text(&label);
+        return false;
+    }
+    cell.add(egui::Link::new(&label))
+        .on_hover_text(&label)
+        .clicked()
+}
+
 pub(super) fn label(
     ui: &mut egui::Ui,
     rect: Rect,

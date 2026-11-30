@@ -15,7 +15,12 @@ pub(super) struct PanelResponse {
 #[path = "../../../tests/native/queue_panel.rs"]
 mod tests;
 
-pub(super) fn show(ui: &mut Ui, snapshot: &PlayerSnapshot, pinned: bool) -> PanelResponse {
+pub(super) fn show(
+    ui: &mut Ui,
+    snapshot: &PlayerSnapshot,
+    pinned: bool,
+    row_ui: &mut super::queue_row::RowUi,
+) -> PanelResponse {
     let mut result = PanelResponse::default();
     ui.spacing_mut().item_spacing.y = 0.;
     let width = ui.available_width();
@@ -107,7 +112,7 @@ pub(super) fn show(ui: &mut Ui, snapshot: &PlayerSnapshot, pinned: bool) -> Pane
         ),
     );
     ui.add_space(4.);
-    if let Some(command) = queue_list::show(ui, snapshot) {
+    if let Some(command) = queue_list::show(ui, snapshot, row_ui) {
         result.command = Some(command);
     }
     result

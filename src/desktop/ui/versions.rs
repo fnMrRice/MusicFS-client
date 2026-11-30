@@ -32,6 +32,7 @@ enum Choice {
 
 #[derive(Default)]
 pub struct Versions {
+    pub origin: musicfs_player_core::PlaybackOrigin,
     expanded: BTreeMap<usize, (String, usize)>,
     pending: Option<Task<ResultKind>>,
     revision: Option<u64>,
@@ -226,6 +227,7 @@ impl Versions {
         match choice {
             Some(action @ (Choice::Play | Choice::Next)) => {
                 if let Some(item) = queue_version(t, Some(&src.source_track_id)) {
+                    let item = item.from_origin(&self.origin);
                     let result = match action {
                         Choice::Play => svc.player.play_track(item).map(|_| ()),
                         _ => svc.player.play_next(item),

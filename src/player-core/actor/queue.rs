@@ -25,6 +25,9 @@ impl Actor {
             .iter()
             .position(|it| it.queue_key() == track.queue_key())
         {
+            if track.playback_origin.is_some() {
+                Arc::make_mut(&mut self.state.queue)[index] = track;
+            }
             return self.select(index);
         }
         let index = self.state.queue.len();
@@ -76,9 +79,44 @@ impl Actor {
         Ok(())
     }
 
+    pub(super) fn remove_track(&mut self, index: usize) -> Result<(), String> {
+        if index >= self.state.queue.len() {
+            return Err("Queue index is out of range.".into());
+        }
+        if self.state.queue.len() == 1 {
+            return self.command(PlayerCommand::Clear);
+        }
+        let current = self.state.index;
+        let playing = matches!(
+            self.state.status,
+            crate::Status::Playing | crate::Status::Loading
+        );
+        Arc::make_mut(&mut self.state.queue).remove(index);
+        self.order.remove(index);
+        if current == Some(index) {
+            let next = index.min(self.state.queue.len() - 1);
+            if playing {
+                self.start(next, false)?;
+            } else {
+                self.command(PlayerCommand::Stop)?;
+                self.state.index = Some(next);
+                self.state.duration_ms = self.state.queue[next].duration_ms;
+            }
+        } else if current.is_some_and(|i| i > index) {
+            self.state.index = current.map(|i| i - 1);
+        }
+        self.update_track_tail();
+        Ok(())
+    }
+
     fn insert_next(&mut self, mut tracks: Vec<Track>) {
-        let old = &self.state.queue;
         let current = self.state.index.unwrap();
+        if let Some(item) = tracks.iter().find(|t| {
+            t.queue_key() == self.state.queue[current].queue_key() && t.playback_origin.is_some()
+        }) {
+            Arc::make_mut(&mut self.state.queue)[current] = item.clone();
+        }
+        let old = &self.state.queue;
         tracks.retain(|t| t.queue_key() != old[current].queue_key());
         if tracks.is_empty() {
             return;

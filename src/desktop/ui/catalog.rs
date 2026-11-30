@@ -30,6 +30,7 @@ pub struct Catalog {
     pub album_merge: super::album_merge::AlbumMerge,
     folders: super::folders::Folders,
     pub versions: versions::Versions,
+    pub(super) origin_navigation: Option<musicfs_player_core::PlaybackOrigin>,
     pub artwork: Artwork,
     album_cover: album_cover::AlbumCover,
     pub tabs: CategoryTab,
@@ -101,6 +102,30 @@ impl Catalog {
         self.select_categories();
     }
 
+    pub(super) fn restore_origin(&mut self, o: &musicfs_player_core::PlaybackOrigin) {
+        use musicfs_player_core::OriginKind;
+        let tab = match o.kind {
+            OriginKind::Artist => CategoryTab::Artist,
+            OriginKind::Album => CategoryTab::Album,
+            OriginKind::Folder => CategoryTab::Folder,
+            _ if o.local_route == "genre" => CategoryTab::Genre,
+            _ => CategoryTab::All,
+        };
+        self.select_tab(tab);
+        if tab == CategoryTab::Folder {
+            self.folders.open_origin(o);
+        } else if tab != CategoryTab::All && !o.id.is_empty() {
+            self.category = Some((o.id.clone(), o.name.clone()));
+        }
+        let query = if tab != CategoryTab::All && o.id.is_empty() && o.query.is_empty() {
+            o.name.as_str()
+        } else {
+            &o.query
+        };
+        self.list_draft = query.to_owned();
+        self.list_query = self.list_draft.clone();
+        self.select_categories();
+    }
     pub fn library(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<TrackQuery> {
         let revision = svc.activity.revisions().capabilities;
         if self

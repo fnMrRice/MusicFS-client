@@ -69,6 +69,38 @@ fn atlas(ui: &Ui) -> TextureHandle {
 }
 
 pub fn paint(ui: &Ui, name: &str, rect: Rect, tint: Color32) {
+    if name == "link" {
+        let point =
+            |x: f32, y: f32| rect.min + egui::vec2(x * rect.width() / 16., y * rect.height() / 16.);
+        let stroke = egui::Stroke::new((rect.width() / 10.).max(1.), tint);
+        for points in [
+            &[
+                (6., 6.),
+                (9., 3.),
+                (11., 2.5),
+                (13., 3.),
+                (14., 5.),
+                (13.5, 7.),
+                (10., 10.),
+            ][..],
+            &[
+                (6., 6.),
+                (2.5, 9.5),
+                (2., 11.5),
+                (3., 13.),
+                (5., 14.),
+                (7., 13.5),
+                (10., 10.),
+            ][..],
+            &[(5.5, 10.5), (10.5, 5.5)][..],
+        ] {
+            ui.painter().add(egui::Shape::line(
+                points.iter().map(|&(x, y)| point(x, y)).collect(),
+                stroke,
+            ));
+        }
+        return;
+    }
     if !ui.is_rect_visible(rect) {
         return;
     }

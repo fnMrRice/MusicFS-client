@@ -15,6 +15,7 @@ pub(super) enum Action {
 pub(super) enum RowEvent {
     Action(Action, bool),
     Credit(crate::ui::CreditLink),
+    Origin(musicfs_player_core::PlaybackOrigin),
 }
 
 pub(super) fn show(
@@ -138,9 +139,21 @@ pub(super) fn show(
     }
     let source = t.source();
     let provider_name = source.map_or("—", |s| data.providers.label(&s.provider_instance_id));
+    let origin = entry_origin(t.added_from.as_ref());
+    let mut provider_rect = provider;
+    if let Some(origin) = &origin {
+        if provider.width() > 1. {
+            provider_rect.max.y = provider.center().y;
+            let mut link_rect = provider;
+            link_rect.min.y = provider.center().y;
+            if origin_link(ui, link_rect, origin) {
+                result = Some(RowEvent::Origin(origin.clone()));
+            }
+        }
+    }
     label(
         ui,
-        provider,
+        provider_rect,
         "provider",
         provider_name,
         ui.visuals().text_color(),
@@ -206,6 +219,19 @@ pub(super) fn show(
         egui::PopupCloseBehavior::CloseOnClick,
         |ui| {
             ui.set_min_width(145.);
+            if let Some(origin) = &origin {
+                let text = tr("来自 {0}").replace("{0}", &crate::ui::origin_label(origin));
+                if ui
+                    .add_enabled_ui(crate::ui::origins::can_open(origin), |ui| {
+                        style::button(ui, &text)
+                    })
+                    .inner
+                    .clicked()
+                {
+                    result = Some(RowEvent::Origin(origin.clone()));
+                    ui.close_menu();
+                }
+            }
             let multi = selected && data.matching.selected_tracks().len() > 1;
             let group_can_play = playable
                 || (multi

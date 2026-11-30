@@ -46,12 +46,20 @@ fn panel_frame(ctx: &Context, popup: bool) -> egui::Frame {
 }
 
 impl QueueView {
+    pub(super) fn return_to_main(&mut self, ctx: &Context) {
+        if !matches!(self,Self::Window(w) if w.pinned) {
+            *self = Self::Hidden;
+        }
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
     pub(super) fn show(
         &mut self,
         ctx: &Context,
         bar: Rect,
         toggle: &Response,
         snapshot: &PlayerSnapshot,
+        row_ui: &mut super::queue_row::RowUi,
     ) -> Option<PlayerCommand> {
         if toggle.clicked() {
             *self = if matches!(self, Self::Hidden) {
@@ -70,7 +78,7 @@ impl QueueView {
         let native_popup = cfg!(windows) && !ctx.embed_viewports();
         if matches!(self, Self::Popup) {
             if !native_popup || host.is_none() {
-                return self.popup(ctx, bounds, toggle, snapshot);
+                return self.popup(ctx, bounds, toggle, snapshot, row_ui);
             }
             *self = Self::Window(QueueWindow::new(popup_rect, host, false));
         }
@@ -91,7 +99,7 @@ impl QueueView {
             }
             window.popup_rect = popup_rect;
         }
-        let response = window.show(ctx, host, snapshot)?;
+        let response = window.show(ctx, host, snapshot, row_ui)?;
         if response.close {
             *self = Self::Hidden;
         } else if response.toggle_pin {
@@ -120,6 +128,7 @@ impl QueueView {
         bounds: Rect,
         toggle: &Response,
         snapshot: &PlayerSnapshot,
+        row_ui: &mut super::queue_row::RowUi,
     ) -> Option<PlayerCommand> {
         let size = SIZE.min(bounds.size());
         let frame = panel_frame(ctx, true);
@@ -136,7 +145,7 @@ impl QueueView {
                     .show(ui, |ui| {
                         ui.set_min_size(size - frame.total_margin().sum());
                         ui.set_max_size(size - frame.total_margin().sum());
-                        queue_panel::show(ui, snapshot, false)
+                        queue_panel::show(ui, snapshot, false, row_ui)
                     })
                     .inner
             });
@@ -211,6 +220,7 @@ impl QueueWindow {
         ctx: &Context,
         host: Option<HostGeometry>,
         snapshot: &PlayerSnapshot,
+        row_ui: &mut super::queue_row::RowUi,
     ) -> Option<PanelResponse> {
         let id = queue_id();
 
@@ -243,7 +253,7 @@ impl QueueWindow {
                     .frame(panel_frame(ctx, true))
                     .default_rect(self.popup_rect)
                     .min_size(MIN_SIZE.min(size))
-                    .show(ctx, |ui| queue_panel::show(ui, snapshot, true))
+                    .show(ctx, |ui| queue_panel::show(ui, snapshot, true, row_ui))
                     .and_then(|r| r.inner);
             }
             if ctx.input(|i| i.viewport().close_requested())
@@ -256,7 +266,9 @@ impl QueueWindow {
             }
             let response = egui::CentralPanel::default()
                 .frame(panel_frame(ctx, false))
-                .show(ctx, |ui| queue_panel::show(ui, snapshot, self.pinned))
+                .show(ctx, |ui| {
+                    queue_panel::show(ui, snapshot, self.pinned, row_ui)
+                })
                 .inner;
             if response.start_drag {
                 self.dock.begin_drag();

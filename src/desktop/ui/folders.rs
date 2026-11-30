@@ -214,17 +214,59 @@ impl Folders {
     }
     fn recordings(&mut self, ui: &mut egui::Ui, svc: Services<'_>, providers: &Providers) {
         use recordings::Action;
+        let Some(origin) = self.origin() else {
+            return;
+        };
         let rows = &self.tracks.rows;
         self.message = match recordings::list(ui, rows, providers) {
-            Some(Action::Play(i)) => svc.player.play_track(queue(&rows[i])).err(),
-            Some(Action::Enqueue(i)) => svc.player.enqueue(queue(&rows[i])).err(),
+            Some(Action::Play(i)) => svc
+                .player
+                .play_track(queue(&rows[i]).from_origin(&origin))
+                .err(),
+            Some(Action::Enqueue(i)) => svc
+                .player
+                .enqueue(queue(&rows[i]).from_origin(&origin))
+                .err(),
             None => return,
         };
+    }
+    fn origin(&self) -> Option<musicfs_player_core::PlaybackOrigin> {
+        let folder = self.path.last()?;
+        Some(musicfs_player_core::PlaybackOrigin {
+            kind: musicfs_player_core::OriginKind::Folder,
+            id: folder.category_id.clone(),
+            name: folder.name.clone(),
+            query: self.search.clone(),
+            provider_instance_id: folder.provider_instance_id.clone(),
+            local_route: serde_json::to_string(&self.path).unwrap_or_default(),
+            ..Default::default()
+        })
+    }
+
+    pub(super) fn open_origin(&mut self, origin: &musicfs_player_core::PlaybackOrigin) {
+        self.path = serde_json::from_str(&origin.local_route).unwrap_or_else(|_| {
+            if origin.id.is_empty() {
+                Vec::new()
+            } else {
+                vec![Folder::for_navigation(
+                    &origin.id,
+                    &origin.name,
+                    &origin.provider_instance_id,
+                )]
+            }
+        });
+        self.search = origin.query.clone();
+        self.draft = self.search.clone();
+        self.reload();
     }
     fn play_all(&mut self, ui: &egui::Ui, svc: Services<'_>) {
         let Some(id) = self.path.last().map(|f| f.category_id.clone()) else {
             return;
         };
+        let Some(origin) = self.origin() else {
+            return;
+        };
+        let convert = move |row: &Recording| queue(row).from_origin(&origin);
         let s = svc.server.clone();
         let q = self.search.clone();
         let mut tracks: Vec<_> = self
@@ -232,7 +274,7 @@ impl Folders {
             .rows
             .iter()
             .filter(|r| playable(r))
-            .map(queue)
+            .map(&convert)
             .collect();
         let mut cursor = self.tracks.cursor.clone();
         self.all = Some(Task::spawn(svc.runtime, ui.ctx(), async move {
@@ -242,7 +284,7 @@ impl Folders {
                     return Err("Repeated MusicFS folder cursor.".into());
                 }
                 let p = s.folder_recordings(None, &id, &q, Some(c)).await?;
-                tracks.extend(p.items.iter().filter(|r| playable(r)).map(queue));
+                tracks.extend(p.items.iter().filter(|r| playable(r)).map(&convert));
                 cursor = p.next;
             }
             Ok(tracks)
@@ -276,6 +318,8 @@ fn queue(t: &Recording) -> Track {
     // 文件夹对应具体文件。用来源身份播放，以免曲库的默认版本选择到另一个目录。
     Track {
         id: t.source.track_id.clone(),
+        artist_ids: vec![],
+        playback_origin: None,
         source_only: false,
         source_track_id: Some(t.source_track_id.clone()),
         forced_source_track_id: Some(t.source_track_id.clone()),

@@ -199,6 +199,12 @@ fn empty(ui: &mut egui::Ui, icon: &str, title: &str, help: &str) {
 }
 
 impl Catalog {
+    pub(in crate::ui) fn open_query(&mut self, q: &str) {
+        self.search.section = CategoryTab::All;
+        self.search.draft = q.to_owned();
+        self.search.submit();
+        self.reset_tracks();
+    }
     pub fn search_page(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> SearchAction {
         if self.search.form(ui, &mut self.focus_search) {
             self.reset_tracks();

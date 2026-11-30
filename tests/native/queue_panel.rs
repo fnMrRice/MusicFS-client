@@ -36,7 +36,7 @@ fn frame(
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| {
-                    result = show(ui, s, true);
+                    result = show(ui, s, true, &mut Default::default());
                     assert!(ui.min_rect().width() <= width + 0.5);
                 });
         },
@@ -131,7 +131,7 @@ fn the_entire_track_row_selects_its_queue_entry() {
     let q = tracks();
     frame(&ctx, &q, vec![], 420.);
     frame(&ctx, &q, vec![], 420.);
-    let p = egui::pos2(396., 57. + 47. + 1. + 23.);
+    let p = egui::pos2(24., 57. + 47. + 1. + 23.);
     let (down, _) = frame(
         &ctx,
         &q,
@@ -171,7 +171,7 @@ fn scroll_position_survives_pinning_and_unpinning() {
                             state.offset.y = y;
                             state.store(ctx, id);
                         }
-                        show(ui, &q, viewport == pinned);
+                        show(ui, &q, viewport == pinned, &mut Default::default());
                         scroll = egui::scroll_area::State::load(ctx, id).unwrap().offset.y;
                     });
                 });

@@ -43,6 +43,12 @@ pub(super) struct Sources {
 }
 
 impl Sources {
+    pub(super) fn open_search(&mut self, provider: &str, query: &str) {
+        self.searches
+            .entry(provider.into())
+            .or_default()
+            .restore(query);
+    }
     pub(super) fn open_directory(&mut self, id: String) {
         self.directory_request = Some(id);
     }

@@ -1,5 +1,5 @@
 use super::*;
-use egui::accesskit::{Action, ActionRequest, NodeId, TreeUpdate};
+use egui::accesskit::{Action, ActionRequest, NodeId, Role, TreeUpdate};
 use musicfs_player_core::Player;
 use serde_json::json;
 use std::{
@@ -16,10 +16,20 @@ fn frame(
     svc: Services<'_>,
     event: Option<egui::Event>,
 ) -> TreeUpdate {
+    frame_at_width(screen, ctx, svc, event, 1280.)
+}
+
+fn frame_at_width(
+    screen: &mut SignedUi,
+    ctx: &egui::Context,
+    svc: Services<'_>,
+    event: Option<egui::Event>,
+    width: f32,
+) -> TreeUpdate {
     let input = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
-            egui::vec2(1280., 1200.),
+            egui::vec2(width, 1200.),
         )),
         events: event.into_iter().collect(),
         ..Default::default()
@@ -71,7 +81,7 @@ fn sidebar_lists_and_opens_account_playlists_without_importing() {
             "instanceId":"netease","platform":"netease","name":"NetEase","authentication":"platform",
             "availability":"available","accountId": if switched.load(Ordering::SeqCst) {"other"} else {"sample"},
             "capabilities":[{"name":"playlist.list","supported":true},{"name":"playlist.observe","supported":true},
-                            {"name":"stream.resolve","supported":true}]
+                            {"name":"playlist.addTracks","supported":true},{"name":"stream.resolve","supported":true}]
         },{"instanceId":"offline","availability":"offline","capabilities":[{"name":"playlist.list","supported":true}]}]}),
         "/api/v1/online-instances/netease/playlists" => {
             let more = url
@@ -138,6 +148,41 @@ fn sidebar_lists_and_opens_account_playlists_without_importing() {
     wait_for(&play_title("Sample song"), || {
         frame(&mut screen, &ctx, svc, None)
     });
+    for width in [1280., 620.] {
+        let tree = frame_at_width(&mut screen, &ctx, svc, None, width);
+        let bounds = |role, label: &str| {
+            let node = &tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == role && n.label().or(n.value()) == Some(label))
+                .unwrap_or_else(|| panic!("Missing playlist header item {label:?}"))
+                .1;
+            assert!(
+                !node.is_disabled(),
+                "Disabled playlist header item {label:?}"
+            );
+            node.bounds().unwrap()
+        };
+        let title = bounds(Role::Label, "Saved collection");
+        let import = bounds(Role::Button, crate::i18n::tr("导入歌单"));
+        let link = bounds(Role::Button, crate::i18n::tr("本地歌单关联"));
+        for button in [import, link] {
+            assert!(
+                button.x0 >= 0. && button.x1 <= f64::from(width),
+                "Button {button:?} exceeds viewport width {width}"
+            );
+            if width == 1280. {
+                assert!(
+                    title.x1 <= button.x0 && title.y0 < button.y1 && button.y0 < title.y1,
+                    "Expected button {button:?} beside title {title:?}"
+                );
+            }
+        }
+        assert!(
+            import.x1 <= link.x0 || import.y1 <= link.y0,
+            "Playlist buttons overlap at width {width}: {import:?}, {link:?}"
+        );
+    }
     let tree = frame(&mut screen, &ctx, svc, None);
     for title in [crate::i18n::tr("曲目已失效"), "metadata-pending"] {
         let label = play_title(title);

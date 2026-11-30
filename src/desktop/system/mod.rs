@@ -1,3 +1,4 @@
+mod notifications;
 mod state;
 mod titlebar;
 pub(crate) use state::{MediaTrack, SystemAction, SystemState};

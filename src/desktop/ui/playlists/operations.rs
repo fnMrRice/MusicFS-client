@@ -1,3 +1,5 @@
+mod imports;
+
 use crate::ui::style::ComboBoxMotion;
 use crate::{
     browse::resource::Resource,
@@ -13,7 +15,6 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone)]
 enum Command {
-    Import(OnlineSource, String),
     Sync(ImportedPlaylist),
     Link {
         source: OnlineSource,
@@ -25,7 +26,6 @@ enum Command {
 impl Command {
     async fn run(self, server: ServerSession, key: String) -> Result<Option<String>, String> {
         match self {
-            Self::Import(source, id) => server.import_playlist(&source, &id, &key).await.map(Some),
             Self::Sync(playlist) => server.sync_playlist(&playlist, &key).await.map(Some),
             Self::Link {
                 source,
@@ -51,12 +51,81 @@ struct LinkDialog {
 }
 struct Watch {
     id: String,
-    next_check: Option<Instant>,
+    next_check: Instant,
     job: Resource<SyncJob>,
-    terminal: bool,
+}
+impl Watch {
+    fn new(id: String) -> Self {
+        Self {
+            id,
+            next_check: Instant::now(),
+            job: Default::default(),
+        }
+    }
+    fn terminal(&self) -> bool {
+        self.job
+            .value
+            .as_ref()
+            .is_some_and(|j| !matches!(j.state.as_str(), "queued" | "running"))
+    }
+    fn poll(&mut self) -> bool {
+        if !self.job.busy() {
+            return false;
+        }
+        let updated = self.job.poll();
+        if !self.job.busy() {
+            let seconds = if updated { 2 } else { 15 };
+            self.next_check = Instant::now() + Duration::from_secs(seconds);
+        }
+        updated
+    }
+    fn check(&mut self, ctx: &egui::Context, svc: Services<'_>, retry: bool) {
+        if self.terminal() || self.job.busy() {
+            return;
+        }
+        let remaining = self.next_check.saturating_duration_since(Instant::now());
+        if retry || remaining.is_zero() {
+            let server = svc.server.clone();
+            let id = self.id.clone();
+            self.job.start(
+                ctx,
+                svc.runtime,
+                async move { server.playlist_job(&id).await },
+            );
+        } else {
+            ctx.request_repaint_after(remaining);
+        }
+    }
+    fn show_status(&self, ui: &mut egui::Ui) -> bool {
+        let retry = self.job.error.as_ref().is_some_and(|error| {
+            ui.horizontal(|ui| {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                style::button(ui, tr("重试")).clicked()
+            })
+            .inner
+        });
+        if let Some(job) = &self.job.value {
+            let state = match job.state.as_str() {
+                "queued" => "排队中",
+                "running" => "同步中",
+                "succeeded" => "已完成",
+                "failed" => "失败",
+                "cancelled" => "已取消",
+                s => s,
+            };
+            ui.horizontal(|ui| {
+                ui.label(tr("歌单同步 · {0}").replace("{0}", tr(state)));
+                if let Some(err) = &job.error {
+                    ui.colored_label(ui.visuals().error_fg_color, &err.code);
+                }
+            });
+        }
+        retry
+    }
 }
 #[derive(Default)]
 pub(super) struct Operations {
+    imports: Vec<imports::Import>,
     command: Option<(Command, String)>,
     result: Resource<Option<String>>,
     watch: Option<Watch>,
@@ -72,21 +141,7 @@ impl Operations {
         self.link = None;
     }
     pub(super) fn watch(&mut self, id: String) {
-        self.watch = Some(Watch {
-            id,
-            next_check: None,
-            job: Default::default(),
-            terminal: false,
-        });
-    }
-    pub(super) fn import(
-        &mut self,
-        ui: &egui::Ui,
-        svc: Services<'_>,
-        source: OnlineSource,
-        external: String,
-    ) {
-        self.submit(ui.ctx(), svc, Command::Import(source, external));
+        self.watch = Some(Watch::new(id));
     }
     pub(super) fn sync(&mut self, ui: &egui::Ui, svc: Services<'_>, playlist: ImportedPlaylist) {
         self.submit(ui.ctx(), svc, Command::Sync(playlist));
@@ -105,7 +160,7 @@ impl Operations {
                 .start(ctx, svc.runtime, action.run(svc.server.clone(), key));
         }
     }
-    pub(super) fn status(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> bool {
+    pub(super) fn status(&mut self, ui: &mut egui::Ui, svc: Services<'_>, show_sync: bool) -> bool {
         let mut refresh = false;
         if self.result.poll() {
             if let Some(receipt) = self.result.value.take() {
@@ -119,7 +174,8 @@ impl Operations {
                 refresh = true;
             }
         }
-        if self.result.status(ui, tr("正在提交…")) {
+        let sync_command = matches!(self.command, Some((Command::Sync(_), _)));
+        if (show_sync || !sync_command) && self.result.status(ui, tr("正在提交…")) {
             self.retry(ui.ctx(), svc);
         }
         if self.linked {
@@ -128,51 +184,12 @@ impl Operations {
         let Some(watch) = &mut self.watch else {
             return refresh;
         };
-        if watch.job.poll() {
-            let job = watch.job.value.as_ref().unwrap();
-            watch.terminal = !matches!(job.state.as_str(), "queued" | "running");
-            refresh |= watch.terminal;
-            watch.next_check = Some(Instant::now() + Duration::from_secs(2));
+        if watch.poll() {
+            refresh |= watch.terminal();
         }
-        let retry = if let Some(error) = &watch.job.error {
-            ui.horizontal(|ui| {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-                style::button(ui, tr("重试")).clicked()
-            })
-            .inner
-        } else {
-            false
-        };
-        if let Some(job) = &watch.job.value {
-            let state = match job.state.as_str() {
-                "queued" => "排队中",
-                "running" => "同步中",
-                "succeeded" => "已完成",
-                "failed" => "失败",
-                "cancelled" => "已取消",
-                s => s,
-            };
-            ui.horizontal(|ui| {
-                ui.label(tr("歌单同步 · {0}").replace("{0}", tr(state)));
-                if let Some(err) = &job.error {
-                    ui.colored_label(ui.visuals().error_fg_color, &err.code);
-                }
-            });
-        }
-        if !watch.terminal && (retry || watch.job.error.is_none()) && !watch.job.busy() {
-            let remaining = watch
-                .next_check
-                .map(|t| t.saturating_duration_since(Instant::now()))
-                .unwrap_or_default();
-            if retry || remaining.is_zero() {
-                let server = svc.server.clone();
-                let id = watch.id.clone();
-                watch.job.start(ui.ctx(), svc.runtime, async move {
-                    server.playlist_job(&id).await
-                });
-            } else {
-                ui.ctx().request_repaint_after(remaining);
-            }
+        let retry = show_sync && watch.show_status(ui);
+        if retry || watch.job.error.is_none() {
+            watch.check(ui.ctx(), svc, retry);
         }
         refresh
     }
@@ -284,8 +301,10 @@ impl Operations {
                     ui.weak(tr("此平台歌单只读。"));
                 }
             }
-            if let Some(error) = &self.result.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
+            if matches!(self.command, Some((Command::Link { .. }, _))) {
+                if let Some(error) = &self.result.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
             }
             ui.add_space(8.);
             close = style::button(ui, tr("关闭")).clicked();

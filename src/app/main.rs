@@ -33,7 +33,7 @@ struct MusicFs {
 impl eframe::App for MusicFs {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.state.update(ctx);
-        self.ui.show(ctx, &mut self.state);
+        self.ui.show(ctx, &mut self.state, &self.system);
         let now = if self.state.connection.is_some() {
             self.ui.system_state()
         } else {

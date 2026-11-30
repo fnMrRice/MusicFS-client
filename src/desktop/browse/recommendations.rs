@@ -33,7 +33,7 @@ impl Recommendations {
                 return None;
             }
             ui.add_space(12.);
-            return detail.show(ui, svc, artwork);
+            return detail.show(ui, svc, artwork, |_, _| {});
         }
         egui::ScrollArea::vertical()
             .id_salt("recommendations")

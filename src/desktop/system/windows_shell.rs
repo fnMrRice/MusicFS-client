@@ -109,6 +109,10 @@ impl WindowsShell {
         }
     }
 
+    pub(crate) fn notify(&self, title: &str, body: &str) -> std::io::Result<()> {
+        unsafe { tray::notify(self.hwnd, title, body) }
+    }
+
     pub(crate) fn update(&mut self, state: &SystemState) {
         if self.window.locale.replace(state.locale) != state.locale {
             if let Some(tasks) = &self.window.tasks {

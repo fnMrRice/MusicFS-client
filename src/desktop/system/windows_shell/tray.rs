@@ -16,17 +16,29 @@ fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     }
 }
 
-fn fill_tip(data: &mut NOTIFYICONDATAW, text: &str) {
+fn wide_text<const N: usize>(text: &str) -> [u16; N] {
     // 按 Unicode 字符边界截断，保留结尾 NUL 并避免拆散 UTF-16 代理对。
-    let mut tip = [0u16; 128];
+    let mut buffer = [0u16; N];
     let mut length = 0;
     for c in text.chars() {
-        if length + c.len_utf16() >= tip.len() || c == '\0' {
+        if length + c.len_utf16() >= buffer.len() || c == '\0' {
             break;
         }
-        length += c.encode_utf16(&mut tip[length..]).len();
+        length += c.encode_utf16(&mut buffer[length..]).len();
     }
-    data.szTip = tip;
+    buffer
+}
+
+pub(super) unsafe fn notify(hwnd: HWND, title: &str, body: &str) -> std::io::Result<()> {
+    let mut nid = data(hwnd);
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_ERROR;
+    nid.szInfoTitle = wide_text(title);
+    nid.szInfo = wide_text(if body.is_empty() { title } else { body });
+    if Shell_NotifyIconW(NIM_MODIFY, &nid) == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 pub(super) unsafe fn register(hwnd: HWND, window: &Window) {
@@ -34,7 +46,7 @@ pub(super) unsafe fn register(hwnd: HWND, window: &Window) {
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     nid.uCallbackMessage = TRAY_EVENT;
     nid.hIcon = window.icon;
-    fill_tip(&mut nid, &window.state.borrow().tip);
+    nid.szTip = wide_text(&window.state.borrow().tip);
     if Shell_NotifyIconW(NIM_ADD, &nid) != 0 || Shell_NotifyIconW(NIM_MODIFY, &nid) != 0 {
         nid.Anonymous.uVersion = NOTIFYICON_VERSION_4;
         if Shell_NotifyIconW(NIM_SETVERSION, &nid) != 0 {
@@ -50,7 +62,7 @@ pub(super) unsafe fn register(hwnd: HWND, window: &Window) {
 pub(super) unsafe fn update_tip(hwnd: HWND, window: &Window) {
     let mut nid = data(hwnd);
     nid.uFlags = NIF_TIP | NIF_SHOWTIP;
-    fill_tip(&mut nid, &window.state.borrow().tip);
+    nid.szTip = wide_text(&window.state.borrow().tip);
     if Shell_NotifyIconW(NIM_MODIFY, &nid) == 0 {
         window.registered.set(false);
         SetTimer(hwnd, RETRY, 2000, None);

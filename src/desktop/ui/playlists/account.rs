@@ -239,37 +239,31 @@ impl Management {
         let mut outcome = Outcome::default();
         let detail = self.detail.as_mut().unwrap();
         let external = detail.key().1.to_owned();
-        let known = self
-            .accounts
-            .get(&current.instance_id)
-            .and_then(|page| page.items.iter().find(|p| p.external_id == external));
-        let writable =
-            known.is_some_and(|p| p.writable) || detail.playlist().is_some_and(|p| p.writable);
-        ui.horizontal(|ui| {
-            if current.available("playlist.observe")
-                && current.import_account().is_some()
-                && style::primary(
-                    ui,
-                    tr("导入歌单"),
-                    !self.operations.busy() && detail.playlist().is_some(),
-                )
-                .clicked()
-            {
-                self.operations
-                    .import(ui, svc, current.clone(), external.clone());
+        let known_writable = self.accounts.get(&current.instance_id).is_some_and(|page| {
+            page.items
+                .iter()
+                .any(|p| p.external_id == external && p.writable)
+        });
+        outcome.play = detail.show(ui, svc, art, |ui, playlist| {
+            if current.available("playlist.observe") && current.import_account().is_some() {
+                let (label, enabled) = self.operations.import_button(current, &external);
+                if style::primary(ui, label, enabled).clicked() {
+                    self.operations
+                        .import(ui, svc, current, &external, &playlist.title);
+                }
             }
             if current.available("playlist.addTracks")
                 && current.account_id.is_some()
-                && detail.playlist().is_some()
                 && style::button(ui, tr("本地歌单关联")).clicked()
             {
-                self.operations
-                    .open_link(current.clone(), external.clone(), writable);
+                self.operations.open_link(
+                    current.clone(),
+                    external,
+                    known_writable || playlist.writable,
+                );
             }
         });
         outcome.more_local = self.operations.link_dialog(ui.ctx(), svc, local);
-        ui.add_space(8.);
-        outcome.play = detail.show(ui, svc, art);
         outcome
     }
 }

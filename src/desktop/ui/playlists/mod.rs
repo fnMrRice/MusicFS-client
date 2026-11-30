@@ -226,13 +226,33 @@ fn more<T: Send + 'static>(ui: &mut egui::Ui, pages: &Pages<T>) -> bool {
 }
 
 impl SignedUi {
-    pub(super) fn playlist_operations(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
-        if self.playlists.operations.status(ui, svc) {
-            self.catalog.invalidate_library();
-            self.playlists.imports = Pages::default();
-            self.lists = Pages::default();
-            ui.ctx().request_repaint();
+    pub(super) fn poll_playlist_imports(
+        &mut self,
+        ctx: &egui::Context,
+        svc: Services<'_>,
+        mut notify: impl FnMut(&str, &str),
+    ) {
+        let (refresh, failures) = self.playlists.operations.poll_imports(ctx, svc);
+        if refresh {
+            self.refresh_playlist_lists(ctx);
         }
+        for (title, reason) in failures {
+            self.import_notifications.push(title, reason, &mut notify);
+        }
+    }
+
+    pub(super) fn playlist_operations(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
+        let show_sync = self.screen == Screen::Playlists && self.playlists.tab == Tab::Imports;
+        if self.playlists.operations.status(ui, svc, show_sync) {
+            self.refresh_playlist_lists(ui.ctx());
+        }
+    }
+
+    fn refresh_playlist_lists(&mut self, ctx: &egui::Context) {
+        self.catalog.invalidate_library();
+        self.playlists.imports = Pages::default();
+        self.lists = Pages::default();
+        ctx.request_repaint();
     }
 
     pub(super) fn playlists(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {

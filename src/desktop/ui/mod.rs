@@ -9,6 +9,7 @@ mod folders;
 mod login;
 mod matching;
 mod navigation;
+mod notifications;
 mod pages;
 pub(crate) mod playlist_tracks;
 mod playlists;
@@ -56,11 +57,11 @@ pub(crate) use catalog::card_grid;
 use catalog::Catalog;
 use data::Pages;
 pub(crate) use data::{resolve_online_queue_track, Services};
-pub(crate) use table::online_tracks;
 use eframe::egui;
 use musicfs_player_core::{FadeSettings, PlaybackMode, PlayerCommand};
 use musicfs_server_adapter::Playlist;
 use navigation::Screen;
+pub(crate) use table::online_tracks;
 
 // 在当前滚动容器里为列表末尾留出位置，短列表和滚动到底部时都会触发续页。
 pub(crate) fn page_end_visible(ui: &mut egui::Ui) -> bool {
@@ -86,6 +87,7 @@ struct SignedUi {
     catalog: Catalog,
     lists: Pages<Playlist>,
     playlists: playlists::Management,
+    import_notifications: notifications::ImportNotifications,
     local_playlists: playlists::local::LocalPlaylists,
     actions: Actions,
     works_closed: bool,
@@ -120,7 +122,12 @@ impl DesktopUi {
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, state: &mut DesktopState) {
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        state: &mut DesktopState,
+        system: &crate::system::DesktopSystem,
+    ) {
         crate::i18n::apply(&state.prefs.language);
         if self.theme != state.prefs.theme
             || self.accent != state.prefs.accent
@@ -151,6 +158,9 @@ impl DesktopUi {
             server: &connection.server,
             player: &connection.player,
         };
+        ui.poll_playlist_imports(ctx, svc, |title, body| {
+            system.notify(svc.runtime, title, body)
+        });
         match ui.show(ctx, svc, &state.prefs, state.busy, state.error.as_deref()) {
             Some(HostAction::Audio(action)) => match state.prefs.audio.apply(connection, action) {
                 Ok(()) => state.save_preferences(),
@@ -330,6 +340,7 @@ impl SignedUi {
             )
             .show(ctx, |ui| {
                 self.header(ui, svc, prefs, &mut action);
+                self.import_notifications.show(ctx, ui.cursor().top());
                 if let Some((msg, is_error)) = &self.actions.notice {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(

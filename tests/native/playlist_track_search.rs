@@ -104,7 +104,7 @@ fn all_playlist_routes_search_later_pages_without_scrolling() {
             ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     if online {
-                        detail.show(ui, svc, &mut signed.catalog.artwork);
+                        detail.show(ui, svc, &mut signed.catalog.artwork, |_, _| {});
                     } else {
                         signed.page(ui, svc);
                     }

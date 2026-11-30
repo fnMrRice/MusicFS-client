@@ -9,7 +9,9 @@ use crate::{
 };
 use eframe::egui;
 use musicfs_player_core::Track;
-use musicfs_server_adapter::{RecommendedPlaylistDetail, TrackInfo};
+use musicfs_server_adapter::{
+    online_playlists::OnlinePlaylist, RecommendedPlaylistDetail, TrackInfo,
+};
 use std::collections::HashSet;
 
 pub(crate) struct Detail {
@@ -53,7 +55,7 @@ impl Detail {
         }
     }
 
-    pub fn playlist(&self) -> Option<&musicfs_server_adapter::online_playlists::OnlinePlaylist> {
+    pub fn playlist(&self) -> Option<&OnlinePlaylist> {
         self.details.as_ref().map(|d| &d.playlist)
     }
 
@@ -80,6 +82,7 @@ impl Detail {
         ui: &mut egui::Ui,
         svc: Services<'_>,
         artwork: &mut Artwork,
+        actions: impl FnOnce(&mut egui::Ui, &OnlinePlaylist),
     ) -> Option<QueueSelection> {
         self.playback.poll();
         let result = self.playback.value.take().map(|track| (vec![track], 0));
@@ -109,7 +112,7 @@ impl Detail {
             }
             return result;
         };
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(76.), egui::Sense::hover());
             if ui.is_rect_visible(rect) {
                 artwork.paint(
@@ -124,7 +127,10 @@ impl Detail {
                 );
             }
             ui.vertical(|ui| {
-                ui.heading(&detail.playlist.title);
+                ui.horizontal_wrapped(|ui| {
+                    ui.heading(&detail.playlist.title);
+                    actions(ui, &detail.playlist);
+                });
                 if let Some(creator) = &detail.playlist.creator {
                     ui.label(creator);
                 }

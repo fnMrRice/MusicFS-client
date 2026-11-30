@@ -7,6 +7,9 @@ use std::time::Duration;
 pub use crate::cd_scraping::{CdCandidate, CdScraper, CdTrack};
 pub use crate::works::{Credit, NamedValue, WorkExternalId};
 
+const PACKAGE_IMPORT_TIMEOUT_SECS: u64 = 15 * 60 + 10;
+const PACKAGE_DIRECTORY_TIMEOUT: Duration = Duration::from_secs(35);
+
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CdAlbumInput {
@@ -198,7 +201,19 @@ impl ServerSession {
             .append_pair("providerInstanceId", &location.provider_instance_id)
             .append_pair("rootId", &location.root_id)
             .append_pair("path", &location.path);
-        let dirs: CdDirectories = decode(self.send(Method::GET, url, None).await?).await?;
+        let client = http_client(self.cookies.clone(), PACKAGE_DIRECTORY_TIMEOUT)?;
+        let dirs: CdDirectories = decode(
+            self.send_json(
+                &client,
+                PACKAGE_DIRECTORY_TIMEOUT,
+                Method::GET,
+                url,
+                None,
+                &[],
+            )
+            .await?,
+        )
+        .await?;
         if dirs.path != location.path {
             return Err("Unexpected CD directory.".into());
         }
@@ -243,8 +258,14 @@ impl ServerSession {
     pub async fn preview_cd(&self, work_id: &str, location: &CdLocation) -> Result<CdPreview> {
         let path = format!("works/{}/package-previews", check_id(work_id)?);
         let view: CdPreview = decode(
-            self.cd_request(Method::POST, &path, &location.selection(), &[], 100)
-                .await?,
+            self.cd_request(
+                Method::POST,
+                &path,
+                &location.selection(),
+                &[],
+                PACKAGE_IMPORT_TIMEOUT_SECS,
+            )
+            .await?,
         )
         .await?;
         if view.work_id != work_id
@@ -268,7 +289,7 @@ impl ServerSession {
                 &path,
                 &json!({"previewId":preview_id}),
                 &[("Idempotency-Key", key)],
-                100,
+                PACKAGE_IMPORT_TIMEOUT_SECS,
             )
             .await?,
         )

@@ -25,7 +25,12 @@ pub(super) struct WorkWindows {
 
 impl WorkWindows {
     pub fn new(prefs: &Preferences, instance: &str) -> Self {
+        let mut editor = WorkEditor::default();
+        if let Some(tags) = prefs.recent_work_tags.get(instance) {
+            editor.recent_tags.clone_from(tags);
+        }
         Self {
+            editor,
             view: prefs.work_view,
             location: prefs.cd_locations.get(instance).cloned(),
             instance: instance.into(),
@@ -39,7 +44,18 @@ impl WorkWindows {
         self.deletion = Some((work, Resource::default()));
     }
     pub fn store_changes(&mut self, prefs: &mut Preferences) -> bool {
-        let changed = prefs.work_view != self.view || self.location_changed;
+        let stored_tags = prefs
+            .recent_work_tags
+            .get(&self.instance)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let tags_changed = stored_tags != self.editor.recent_tags.as_slice();
+        if tags_changed {
+            prefs
+                .recent_work_tags
+                .insert(self.instance.clone(), self.editor.recent_tags.clone());
+        }
+        let changed = prefs.work_view != self.view || self.location_changed || tags_changed;
         prefs.work_view = self.view;
         if std::mem::take(&mut self.location_changed) {
             if let Some(location) = self.location.clone() {

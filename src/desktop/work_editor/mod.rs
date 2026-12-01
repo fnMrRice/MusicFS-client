@@ -1,15 +1,15 @@
 mod cover;
+mod dialog;
 mod fields;
+mod form;
 mod location;
 mod save;
 mod search;
+mod tags;
 #[cfg(test)]
 mod tests;
 
-use crate::{
-    i18n::tr,
-    ui::{style, Services},
-};
+use crate::{i18n::tr, ui::Services};
 use eframe::egui;
 use musicfs_server_adapter::{
     cd_album::{CdAlbumInput, CdInspection, CdLocation},
@@ -32,6 +32,7 @@ pub(crate) enum EditorEvent {
 #[derive(Default)]
 pub(crate) struct WorkEditor {
     dialog: Option<Dialog>,
+    pub(crate) recent_tags: Vec<String>,
 }
 
 struct Dialog {
@@ -72,71 +73,22 @@ impl WorkEditor {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<EditorEvent> {
         let dialog = self.dialog.as_mut()?;
-        let mut event = None;
-        let mut close = false;
-        let modal = egui::Modal::new(egui::Id::new("work-editor"))
-            .frame(egui::Frame::popup(ui.style()))
-            .show(ui.ctx(), |ui| {
-                ui.set_width((ui.ctx().screen_rect().width() - 48.).clamp(180., 520.));
-                ui.heading(dialog.title());
-                egui::ScrollArea::vertical()
-                    .id_salt("work-editor-body")
-                    .max_height((ui.ctx().screen_rect().height() - 100.).max(100.))
-                    .show(ui, |ui| {
-                        if let Some(search) = &mut dialog.search {
-                            match search.show(ui, svc, &mut dialog.data, dialog.original.as_ref()) {
-                                Some(search::Outcome::Applied) => {
-                                    if let Some(work) = &dialog.original {
-                                        event = Some(dialog.saved(&work.work_id));
-                                    }
-                                    close = true;
-                                }
-                                Some(search::Outcome::Back) => {
-                                    close = dialog.original.is_some();
-                                    dialog.search = None;
-                                    ui.ctx().request_repaint();
-                                }
-                                None => {}
-                            }
-                        } else if let Some(saving) = &mut dialog.save {
-                            if let Some(id) = saving.poll(ui.ctx(), svc) {
-                                close = true;
-                                event = Some(dialog.saved(&id));
-                            } else if saving.rejected {
-                                dialog.error = saving.error.take();
-                                dialog.save = None;
-                                ui.ctx().request_repaint();
-                            } else {
-                                let (leave, id) = saving.status(ui, svc);
-                                close = leave;
-                                if let Some(id) = id {
-                                    event = Some(dialog.saved(&id));
-                                } else if leave {
-                                    event = Some(EditorEvent::Refresh {
-                                        kind: dialog.kind.id.clone(),
-                                    });
-                                }
-                            }
-                        } else {
-                            let (leave, next) = dialog.form(ui, svc);
-                            close = leave;
-                            event = next;
-                        }
-                    });
-            });
-        if modal.should_close() && dialog.save.is_none() {
-            if let Some(search) = &dialog.search {
-                if !search.saving() {
-                    close = dialog.original.is_some();
-                    if let Some(work) = dialog.original.as_ref().filter(|_| search.unconfirmed()) {
-                        event = Some(dialog.saved(&work.work_id));
-                    }
-                    dialog.search = None;
+        if dialog.search.is_some() {
+            let outcome = dialog.show_search(ui, svc)?;
+            dialog.search = None;
+            let event = match outcome {
+                search::Outcome::Applied => {
+                    dialog.original.as_ref().map(|w| dialog.saved(&w.work_id))
                 }
-            } else {
-                close = true;
+                search::Outcome::Back => None,
+            };
+            if dialog.original.is_some() {
+                self.dialog = None;
             }
+            ui.ctx().request_repaint();
+            return event;
         }
+        let (close, event) = dialog.show(ui.ctx(), svc, &mut self.recent_tags);
         if close {
             self.dialog = None;
             ui.ctx().request_repaint();
@@ -151,7 +103,7 @@ impl Dialog {
         Self {
             kind: kind.clone(),
             original: original.cloned(),
-            tags: data.tags.join("\n"),
+            tags: tags::format(&data.tags),
             data,
             location: location::Location::new(remembered),
             inspected: None,
@@ -160,6 +112,34 @@ impl Dialog {
             save: None,
             error: None,
         }
+    }
+    fn show_search(&mut self, ui: &egui::Ui, svc: Services<'_>) -> Option<search::Outcome> {
+        let search = self.search.as_mut()?;
+        let modal = egui::Modal::new(egui::Id::new("work-metadata-search"))
+            .frame(egui::Frame::popup(ui.style()))
+            .show(ui.ctx(), |ui| {
+                ui.set_width((ui.ctx().screen_rect().width() - 48.).clamp(180., 520.));
+                ui.heading(if self.original.is_some() {
+                    tr("搜索在线资料")
+                } else {
+                    tr("搜索专辑信息")
+                });
+                egui::ScrollArea::vertical()
+                    .id_salt("work-metadata-search-body")
+                    .max_height((ui.ctx().screen_rect().height() - 100.).max(100.))
+                    .show(ui, |ui| {
+                        search.show(ui, svc, &mut self.data, self.original.as_ref())
+                    })
+                    .inner
+            });
+        if modal.inner.is_none() && modal.should_close() && !search.saving() {
+            return Some(if search.unconfirmed() {
+                search::Outcome::Applied
+            } else {
+                search::Outcome::Back
+            });
+        }
+        modal.inner
     }
     fn saved(&self, id: &str) -> EditorEvent {
         EditorEvent::Saved {
@@ -183,13 +163,6 @@ impl Dialog {
         }
     }
     fn title(&self) -> &'static str {
-        if self.search.is_some() {
-            return if self.original.is_some() {
-                tr("搜索在线资料")
-            } else {
-                tr("搜索专辑信息")
-            };
-        }
         if self.original.is_some() {
             return tr("编辑作品资料");
         }
@@ -200,103 +173,5 @@ impl Dialog {
             return self.submit_label();
         }
         tr("新建作品")
-    }
-    fn form(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> (bool, Option<EditorEvent>) {
-        let cd = self.cd_draft();
-        let mut event = None;
-        if cd {
-            match self.location.show(ui, svc) {
-                Some(location::Change::Select(value)) => {
-                    if let Some(last) = self.inspected.take() {
-                        fields::clear_inspection(&mut self.data, last);
-                    }
-                    event = Some(EditorEvent::Location(value));
-                }
-                Some(location::Change::Unavailable) => {
-                    if let Some(last) = self.inspected.take() {
-                        fields::clear_inspection(&mut self.data, last);
-                    }
-                }
-                Some(location::Change::Inspect(new)) => {
-                    fields::apply_inspection(&mut self.data, &new);
-                    self.inspected = Some(new);
-                }
-                Some(location::Change::Configure) => event = Some(EditorEvent::ConfigureRoots),
-                None => {}
-            }
-            ui.separator();
-        } else {
-            ui.label(format!("{} · {}", tr("内容类型"), tr(&self.kind.name)));
-        }
-        let name_label = ui.label(if cd {
-            tr("专辑名")
-        } else {
-            tr("作品标题")
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.data.title).char_limit(256))
-                .labelled_by(name_label.id);
-            if cd
-                && ui
-                    .add_enabled(
-                        !self.location.busy() && !self.cover.busy(),
-                        egui::Button::new(tr("搜索专辑信息")),
-                    )
-                    .clicked()
-            {
-                self.search = Some(search::Search::new(&self.data));
-            }
-        });
-        let description_label = ui.label(if cd {
-            tr("专辑内容")
-        } else {
-            tr("作品简介")
-        });
-        ui.add(
-            egui::TextEdit::multiline(&mut self.data.description)
-                .desired_width(f32::INFINITY)
-                .desired_rows(3)
-                .char_limit(16384),
-        )
-        .labelled_by(description_label.id);
-        if cd {
-            self.cover.show(ui, svc, &mut self.data);
-        }
-        if self.kind.track_list_optional {
-            ui.checkbox(
-                &mut self.data.show_in_track_list,
-                tr("在曲目列表中显示本专辑的曲目"),
-            );
-        }
-        fields::metadata(ui, &mut self.data, &self.kind, &mut self.tags);
-        if let Some(err) = &self.error {
-            ui.colored_label(ui.visuals().error_fg_color, err);
-        }
-        let mut close = false;
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(
-                    !(cd && (self.location.busy() || self.cover.busy())),
-                    egui::Button::new(self.submit_label()),
-                )
-                .clicked()
-            {
-                match fields::normalized(&self.data, &self.tags) {
-                    Ok(input) => {
-                        let mut save = save::Save::new(
-                            &self.kind.id,
-                            input,
-                            self.original.as_ref(),
-                            self.location.selected.clone(),
-                        );
-                        save.run(ui.ctx(), svc);
-                        self.save = Some(save);
-                    }
-                    Err(err) => self.error = Some(err),
-                }
-            }
-            close = style::button(ui, tr("取消")).clicked();
-        });
-        (close, event)
     }
 }

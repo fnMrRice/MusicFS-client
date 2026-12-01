@@ -1,4 +1,8 @@
-use crate::{i18n::tr, ui::style};
+use crate::{
+    i18n::tr,
+    icons,
+    ui::style::{self, ComboBoxMotion},
+};
 use eframe::egui;
 use musicfs_server_adapter::{
     cd_album::{CdAlbumInput, CdInspection, Credit, NamedValue, WorkExternalId},
@@ -49,11 +53,12 @@ pub(super) fn clear_inspection(input: &mut CdAlbumInput, last: CdInspection) {
 pub(super) fn normalized(data: &CdAlbumInput, tags: &str) -> Result<CdAlbumInput, String> {
     let mut input = data.clone();
     input.tags.clear();
-    for tag in tags.lines().map(str::trim).filter(|tag| !tag.is_empty()) {
-        if !input.tags.iter().any(|existing| existing == tag) {
-            input.tags.push(tag.into());
+    for tag in super::tags::values(tags) {
+        let too_long = tag.chars().count() > 64;
+        if !input.tags.contains(&tag) {
+            input.tags.push(tag);
         }
-        if input.tags.len() > 64 || tag.chars().count() > 64 {
+        if input.tags.len() > 64 || too_long {
             return Err(tr("最多填写 64 个标签，每个标签不超过 64 个字符。").into());
         }
     }
@@ -81,18 +86,59 @@ pub(super) fn normalized(data: &CdAlbumInput, tags: &str) -> Result<CdAlbumInput
     Ok(input)
 }
 
-fn named_value(ui: &mut egui::Ui, choices: &[NamedValue], key: &mut String) {
-    let selected = choices
-        .iter()
-        .find(|v| v.id == *key)
-        .map_or(key.as_str(), |v| v.name.as_str());
-    egui::ComboBox::from_id_salt("value-type")
-        .selected_text(tr(selected))
-        .show_ui(ui, |ui| {
-            for value in choices {
-                ui.selectable_value(key, value.id.clone(), tr(&value.name));
-            }
+fn list_heading(
+    ui: &mut egui::Ui,
+    title: &str,
+    add_label: &str,
+    can_add: bool,
+) -> (egui::Id, bool) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.;
+        let label = ui.label(title);
+        let add = ui.add_enabled(can_add, |ui: &mut egui::Ui| {
+            icons::button(ui, "plus", add_label, 28., 16.)
         });
+        (label.id, add.clicked())
+    })
+    .inner
+}
+
+fn named_value(
+    ui: &mut egui::Ui,
+    choices: &[NamedValue],
+    key: &mut String,
+    value: &mut String,
+    label: egui::Id,
+    remove_label: &str,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.;
+        let remove = icons::button(ui, "close", remove_label, 28., 14.);
+        let selected = choices
+            .iter()
+            .find(|v| v.id == *key)
+            .map_or(key.as_str(), |v| v.name.as_str());
+        egui::ComboBox::from_id_salt("value-type")
+            .width((ui.available_width() * 0.32).clamp(52., 152.))
+            .truncate()
+            .selected_text(tr(selected))
+            .show_animated(ui, |ui| {
+                for choice in choices {
+                    style::selectable_value(ui, key, choice.id.clone(), tr(&choice.name));
+                }
+            })
+            .response
+            .labelled_by(label);
+        ui.add(
+            egui::TextEdit::singleline(value)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(9, 7))
+                .char_limit(256),
+        )
+        .labelled_by(label);
+        remove.clicked()
+    })
+    .inner
 }
 
 pub(super) fn metadata(
@@ -100,70 +146,73 @@ pub(super) fn metadata(
     data: &mut CdAlbumInput,
     kind: &WorkType,
     tags: &mut String,
+    recent_tags: &[String],
 ) {
-    let credits_label = ui.label(tr("作品署名"));
-    let mut remove = None;
-    for (i, credit) in data.credits.iter_mut().enumerate() {
-        ui.push_id(("credit", i), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                named_value(ui, &kind.credit_roles, &mut credit.role);
-                ui.add(egui::TextEdit::singleline(&mut credit.name).char_limit(256))
-                    .labelled_by(credits_label.id);
-                if style::button(ui, tr("移除")).clicked() {
-                    remove = Some(i);
-                }
-            });
-        });
-    }
-    if let Some(i) = remove {
-        data.credits.remove(i);
-    }
-    if ui
-        .add_enabled(
-            !kind.credit_roles.is_empty() && data.credits.len() < 128,
-            egui::Button::new(tr("添加署名")),
-        )
-        .clicked()
-    {
+    let (credits_label, add) = list_heading(
+        ui,
+        tr("作品署名"),
+        tr("添加署名"),
+        !kind.credit_roles.is_empty() && data.credits.len() < 128,
+    );
+    if add {
         data.credits.push(Credit {
             role: kind.credit_roles[0].id.clone(),
             name: String::new(),
         });
     }
-    let external_label = ui.label(tr("外部编号"));
     let mut remove = None;
-    for (i, external) in data.external_ids.iter_mut().enumerate() {
-        ui.push_id(("external", i), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                named_value(ui, &kind.external_id_namespaces, &mut external.namespace);
-                ui.add(egui::TextEdit::singleline(&mut external.value).char_limit(256))
-                    .labelled_by(external_label.id);
-                if style::button(ui, tr("移除")).clicked() {
-                    remove = Some(i);
-                }
-            });
-        });
+    for (i, credit) in data.credits.iter_mut().enumerate() {
+        if ui
+            .push_id(("credit", i), |ui| {
+                named_value(
+                    ui,
+                    &kind.credit_roles,
+                    &mut credit.role,
+                    &mut credit.name,
+                    credits_label,
+                    tr("移除署名"),
+                )
+            })
+            .inner
+        {
+            remove = Some(i);
+        }
     }
     if let Some(i) = remove {
-        data.external_ids.remove(i);
+        data.credits.remove(i);
     }
-    if ui
-        .add_enabled(
-            !kind.external_id_namespaces.is_empty() && data.external_ids.len() < 32,
-            egui::Button::new(tr("添加编号")),
-        )
-        .clicked()
-    {
+    let (external_label, add) = list_heading(
+        ui,
+        tr("外部编号"),
+        tr("添加编号"),
+        !kind.external_id_namespaces.is_empty() && data.external_ids.len() < 32,
+    );
+    if add {
         data.external_ids.push(WorkExternalId {
             namespace: kind.external_id_namespaces[0].id.clone(),
             value: String::new(),
         });
     }
-    let tags_label = ui.label(tr("标签（每行一个）"));
-    ui.add(
-        egui::TextEdit::multiline(tags)
-            .desired_rows(2)
-            .desired_width(f32::INFINITY),
-    )
-    .labelled_by(tags_label.id);
+    let mut remove = None;
+    for (i, external) in data.external_ids.iter_mut().enumerate() {
+        if ui
+            .push_id(("external", i), |ui| {
+                named_value(
+                    ui,
+                    &kind.external_id_namespaces,
+                    &mut external.namespace,
+                    &mut external.value,
+                    external_label,
+                    tr("移除编号"),
+                )
+            })
+            .inner
+        {
+            remove = Some(i);
+        }
+    }
+    if let Some(i) = remove {
+        data.external_ids.remove(i);
+    }
+    super::tags::show(ui, tags, recent_tags);
 }

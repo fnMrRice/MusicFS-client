@@ -36,6 +36,8 @@ pub struct Preferences {
     pub work_view: WorkView,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub cd_locations: std::collections::BTreeMap<String, CdLocation>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub recent_work_tags: std::collections::BTreeMap<String, Vec<String>>,
     pub fades: FadeSettings,
     pub playback_mode: PlaybackMode,
     pub audio: audio::AudioPreferences,
@@ -56,6 +58,7 @@ impl Default for Preferences {
             language: "system".into(),
             work_view: WorkView::default(),
             cd_locations: Default::default(),
+            recent_work_tags: Default::default(),
             fades: FadeSettings::default(),
             playback_mode: PlaybackMode::default(),
             audio: Default::default(),

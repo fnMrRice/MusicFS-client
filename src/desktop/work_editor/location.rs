@@ -1,6 +1,7 @@
 use crate::{
     browse::resource::Resource,
     i18n::tr,
+    icons,
     ui::{style, Services},
 };
 use eframe::egui;
@@ -58,6 +59,26 @@ impl Location {
 
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<Change> {
         let mut change = None;
+        let configure = ui
+            .horizontal(|ui| {
+                let (icon, _) =
+                    ui.allocate_exact_size(egui::Vec2::splat(18.), egui::Sense::hover());
+                icons::paint(ui, "folder", icon, style::muted(ui.visuals().dark_mode));
+                ui.label(egui::RichText::new(tr("专辑目录")).font(style::bold(ui, 15.)));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    style::add_button(
+                        ui,
+                        true,
+                        egui::Button::new(
+                            egui::RichText::new(tr("设置抓轨目录")).color(style::accent(ui)),
+                        )
+                        .frame(false),
+                    )
+                    .clicked()
+                })
+                .inner
+            })
+            .inner;
         self.sources.poll();
         if !self.sources.started || self.sources.status(ui, tr("正在读取本地来源…")) {
             let server = svc.server.clone();
@@ -97,7 +118,6 @@ impl Location {
         if self.inspection.poll() {
             change = self.inspection.value.take().map(Change::Inspect);
         }
-        ui.label(tr("专辑目录"));
         if let Some(selected) = &self.selected {
             let root = self
                 .sources
@@ -118,51 +138,57 @@ impl Location {
             .iter()
             .flatten()
             .any(|source| !source.roots.is_empty());
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
+        if !available && self.sources.value.is_some() {
+            ui.label(
+                egui::RichText::new(tr("暂无可用目录，可直接创建专辑。"))
+                    .size(13.)
+                    .color(style::muted(ui.visuals().dark_mode)),
+            );
+        }
+        if available || self.selected.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                if style::add_button(
+                    ui,
                     available && !self.restoring,
                     egui::Button::new(tr("选择目录")),
                 )
                 .clicked()
-            {
-                self.inspection = Resource::default();
-                let first = self.sources.value.iter().flatten().find_map(|s| {
-                    s.roots.first().map(|r| CdLocation {
-                        provider_instance_id: s.provider_instance_id.clone(),
-                        root_id: r.id.clone(),
-                        path: ".".into(),
-                    })
-                });
-                if let Some(start) = self.selected.clone().or(first) {
-                    self.picking = true;
-                    self.browse(ui, svc, start);
+                {
+                    self.inspection = Resource::default();
+                    let first = self.sources.value.iter().flatten().find_map(|s| {
+                        s.roots.first().map(|r| CdLocation {
+                            provider_instance_id: s.provider_instance_id.clone(),
+                            root_id: r.id.clone(),
+                            path: ".".into(),
+                        })
+                    });
+                    if let Some(start) = self.selected.clone().or(first) {
+                        self.picking = true;
+                        self.browse(ui, svc, start);
+                    }
                 }
-            }
-            if self.selected.is_some() && style::button(ui, tr("清除目录")).clicked() {
-                self.selected = None;
-                self.inspection = Resource::default();
-                self.picking = false;
-                change = Some(Change::Select(None));
-            }
-            if ui
-                .add_enabled(
-                    self.selected.is_some() && !self.busy() && !self.picking,
-                    egui::Button::new(tr("自动配置")),
-                )
-                .clicked()
-            {
-                let selected = self.selected.clone().unwrap();
-                let server = svc.server.clone();
-                self.inspection.start(ui.ctx(), svc.runtime, async move {
-                    server.inspect_cd(&selected).await
-                });
-            }
-            if style::button(ui, tr("设置抓轨目录")).clicked() {
-                self.inspection = Resource::default();
-                change = Some(Change::Configure);
-            }
-        });
+                if self.selected.is_some() && style::button(ui, tr("清除目录")).clicked() {
+                    self.selected = None;
+                    self.inspection = Resource::default();
+                    self.picking = false;
+                    change = Some(Change::Select(None));
+                }
+                if self.selected.is_some()
+                    && style::add_button(
+                        ui,
+                        !self.busy() && !self.picking,
+                        egui::Button::new(tr("自动配置")),
+                    )
+                    .clicked()
+                {
+                    let selected = self.selected.clone().unwrap();
+                    let server = svc.server.clone();
+                    self.inspection.start(ui.ctx(), svc.runtime, async move {
+                        server.inspect_cd(&selected).await
+                    });
+                }
+            });
+        }
         if self.picking {
             if let Some(result) = self.picker(ui, svc) {
                 change = Some(result);
@@ -175,6 +201,10 @@ impl Location {
         }
         if self.busy() {
             ui.spinner();
+        }
+        if configure {
+            self.inspection = Resource::default();
+            return Some(Change::Configure);
         }
         change
     }

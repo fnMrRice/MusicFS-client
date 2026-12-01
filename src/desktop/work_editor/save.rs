@@ -157,11 +157,17 @@ impl Save {
         }
     }
 
-    pub fn poll(&mut self, ctx: &egui::Context, svc: Services<'_>) -> Option<String> {
+    pub fn poll(
+        &mut self,
+        ctx: &egui::Context,
+        svc: Services<'_>,
+        recent_tags: &mut Vec<String>,
+    ) -> Option<String> {
         let result = self.task.as_mut()?.poll()?;
         self.task = None;
         match result {
             Ok(Step::Work(work)) => {
+                remember_tags(recent_tags, &self.input.tags);
                 let done = self.location.is_none();
                 self.created = Some(work);
                 if done {
@@ -185,5 +191,29 @@ impl Save {
         }
         self.run(ctx, svc);
         None
+    }
+}
+
+fn remember_tags(recent: &mut Vec<String>, saved: &[String]) {
+    const LIMIT: usize = 8;
+    // 提交前标签已去重，同次保存的标签沿用输入顺序。
+    recent.retain(|tag| !saved.contains(tag));
+    recent.splice(..0, saved.iter().take(LIMIT).cloned());
+    recent.truncate(LIMIT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remember_tags;
+
+    #[test]
+    fn recent_tags_promote_reused_tags_and_keep_the_first_eight_in_input_order() {
+        let mut recent = vec!["Rock".into(), "Live".into(), "Pop".into()];
+        remember_tags(&mut recent, &["Pop".into(), "Jazz".into(), "Live".into()]);
+        assert_eq!(recent, ["Pop", "Jazz", "Live", "Rock"]);
+        let batch = (1..=10).map(|i| i.to_string()).collect::<Vec<_>>();
+        remember_tags(&mut recent, &batch);
+        remember_tags(&mut recent, &[]);
+        assert_eq!(recent.as_slice(), &batch[..8]);
     }
 }

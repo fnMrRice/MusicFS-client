@@ -1,5 +1,6 @@
 use crate::{
     i18n::tr,
+    icons,
     task::Task,
     ui::{style, Services},
 };
@@ -32,7 +33,7 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, source: Option<&str>) {
+    fn update(&mut self, ui: &egui::Ui, svc: Services<'_>, source: Option<&str>) {
         if self.key.as_deref() != source {
             self.key = source.map(str::to_owned);
             self.texture = None;
@@ -72,6 +73,10 @@ impl Preview {
                 Err(error) => self.error = Some(error),
             }
         }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, source: Option<&str>) {
+        self.update(ui, svc, source);
         if let Some(texture) = &self.texture {
             ui.add(egui::Image::new(texture).max_size(egui::Vec2::splat(110.)));
         }
@@ -88,6 +93,70 @@ impl Cover {
     pub fn busy(&self) -> bool {
         self.picking.is_some()
     }
+
+    fn tile(&self, ui: &mut egui::Ui) -> egui::Response {
+        let width = ui.available_width();
+        // 窄窗采用单列表单，此时缩小封面以留出更多可见字段。
+        let side = if width > 180. { 108. } else { width.min(144.) };
+        let (rect, response) =
+            ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click());
+        let label = tr("选择封面图片");
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+        });
+        let dark = ui.visuals().dark_mode;
+        let accent = style::accent(ui);
+        let dragging = ui.input(|i| !i.raw.hovered_files.is_empty());
+        let motion = style::interaction_with_hover(ui, &response, dragging);
+        let fill = style::accent_soft(ui);
+        let edge = motion.color(fill.lerp_to_gamma(accent, 0.3), accent, accent);
+        ui.painter().rect_filled(
+            rect,
+            9,
+            motion.color(fill, fill.lerp_to_gamma(accent, 0.07), fill),
+        );
+
+        if let Some(texture) = &self.image.texture {
+            let size = texture.size_vec2();
+            let fitted = size * (side / size.max_elem());
+            egui::Image::new(texture)
+                .corner_radius(8)
+                .paint_at(ui, egui::Rect::from_center_size(rect.center(), fitted));
+            let badge = rect.right_bottom() - egui::Vec2::splat(17.);
+            ui.painter().circle_filled(badge, 11., style::surface(dark));
+            icons::paint(
+                ui,
+                "plus",
+                egui::Rect::from_center_size(badge, egui::Vec2::splat(13.)),
+                accent,
+            );
+        } else if self.image.preview.is_none() && !self.busy() {
+            paint_placeholder(ui, rect, label);
+        }
+        if self.busy() || self.image.preview.is_some() {
+            egui::Spinner::new().color(accent).paint_at(
+                ui,
+                egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(24.)),
+            );
+        }
+        ui.painter().rect_stroke(
+            rect,
+            9,
+            egui::Stroke::new(
+                if response.has_focus() || dragging {
+                    2_f32
+                } else {
+                    1_f32
+                },
+                edge,
+            ),
+            egui::StrokeKind::Inside,
+        );
+        response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{label}\n{}", tr("也可将封面图片拖入此窗口。")))
+    }
+
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, data: &mut CdAlbumInput) {
         if let Some(result) = self.picking.as_mut().and_then(Task::poll) {
             self.picking = None;
@@ -101,36 +170,30 @@ impl Cover {
             }
         }
         ui.label(tr("专辑封面"));
-        self.image.show(
+        self.image.update(
             ui,
             svc,
             data.cover_image.as_deref().or(data.cover_url.as_deref()),
         );
         let has_source = data.cover_image.is_some() || data.cover_url.is_some();
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!self.busy(), egui::Button::new(tr("选择封面图片")))
-                .clicked()
-            {
-                self.error = None;
-                self.picking = Some(Task::spawn(svc.runtime, ui.ctx(), async {
-                    tokio::task::spawn_blocking(|| {
-                        crate::ui::pick_cover_file()?.map(read_file).transpose()
-                    })
-                    .await
-                    .map_err(|_| "Cover selection interrupted.")?
-                }));
-            }
-            if has_source && style::button(ui, tr("移除封面")).clicked() {
-                self.picking = None;
-                data.cover_url = None;
-                data.cover_image = None;
-            }
-            if self.busy() {
-                ui.spinner();
-            }
-        });
-        ui.weak(tr("也可将封面图片拖入此窗口。"));
+        if ui
+            .add_enabled(!self.busy(), |ui: &mut egui::Ui| self.tile(ui))
+            .clicked()
+        {
+            self.error = None;
+            self.picking = Some(Task::spawn(svc.runtime, ui.ctx(), async {
+                tokio::task::spawn_blocking(|| {
+                    crate::ui::pick_cover_file()?.map(read_file).transpose()
+                })
+                .await
+                .map_err(|_| "Cover selection interrupted.")?
+            }));
+        }
+        if has_source && style::small_button(ui, tr("移除封面")).clicked() {
+            self.picking = None;
+            data.cover_url = None;
+            data.cover_image = None;
+        }
         if !self.busy() {
             let dropped = ui.input(|i| {
                 i.raw
@@ -147,10 +210,46 @@ impl Cover {
                 }));
             }
         }
-        if let Some(error) = &self.error {
+        if let Some(error) = self.error.as_ref().or(self.image.error.as_ref()) {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
     }
+}
+
+fn paint_placeholder(ui: &egui::Ui, rect: egui::Rect, label: &str) {
+    let color = style::text(ui.visuals().dark_mode);
+    let mut job = egui::text::LayoutJob::simple(
+        label.to_owned(),
+        egui::TextStyle::Button.resolve(ui.style()),
+        color,
+        (rect.width() - 12.).max(1.),
+    );
+    job.append(
+        &format!("\n{}", tr("或拖入图片")),
+        0.,
+        egui::TextFormat::simple(
+            egui::FontId::proportional(12.),
+            style::muted(ui.visuals().dark_mode),
+        ),
+    );
+    job.halign = egui::Align::Center;
+    let caption = ui.fonts(|f| f.layout_job(job));
+    let glyph = rect.width() * 0.34;
+    let top = rect.center().y - (glyph + 9. + caption.size().y) * 0.5;
+    icons::paint(
+        ui,
+        "disc",
+        egui::Rect::from_center_size(
+            egui::pos2(rect.center().x, top + glyph * 0.5),
+            egui::Vec2::splat(glyph),
+        ),
+        style::accent(ui),
+    );
+    ui.painter_at(rect).galley(
+        egui::pos2(rect.center().x, top + glyph + 9.),
+        caption,
+        color,
+    );
 }
 
 fn decode(bytes: Vec<u8>) -> Result<DynamicImage, String> {

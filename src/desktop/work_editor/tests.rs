@@ -12,6 +12,8 @@ use std::{
 
 #[path = "../../../tests/native/http_fixture.rs"]
 mod http_fixture;
+#[path = "../../../tests/native/work_editor_layout.rs"]
+mod work_editor_layout;
 
 fn kind(id: &str) -> WorkType {
     WorkType {
@@ -30,6 +32,7 @@ struct Panel<'a> {
     editor: WorkEditor,
     svc: Services<'a>,
     event: Option<EditorEvent>,
+    viewport: egui::Vec2,
 }
 
 impl<'a> Panel<'a> {
@@ -42,15 +45,13 @@ impl<'a> Panel<'a> {
             svc,
             editor: Default::default(),
             event: None,
+            viewport: egui::vec2(1100., 1000.),
         }
     }
     fn frame(&mut self, events: Vec<egui::Event>) -> TreeUpdate {
         let input = egui::RawInput {
             events,
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(1100., 1000.),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.viewport)),
             ..Default::default()
         };
         let output = self.ctx.run(input, |ctx| {
@@ -62,6 +63,70 @@ impl<'a> Panel<'a> {
         });
         output.platform_output.accesskit_update.unwrap()
     }
+    fn field_action(&mut self, label: &str, role: Role, action: Action) {
+        let tree = self.frame(vec![]);
+        let (label_id, _) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Label && n.value() == Some(tr(label)))
+            .unwrap_or_else(|| panic!("Missing field label: {label}"));
+        let (field, _) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == role && n.labelled_by().contains(label_id))
+            .unwrap_or_else(|| panic!("Missing labelled field: {label}"));
+        self.frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            target: *field,
+            action,
+            data: None,
+        })]);
+    }
+
+    fn wait_for_item(
+        &mut self,
+        item: &str,
+        matches: impl Fn(&egui::accesskit::Node) -> bool,
+    ) -> egui::accesskit::Rect {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let tree = self.frame(vec![]);
+            if let Some(bounds) = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| matches(node))
+                .and_then(|(_, node)| node.bounds())
+            {
+                return bounds;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Missing dialog item {item} at {:?}",
+                self.viewport
+            );
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    }
+
+    fn click_visible_button(&mut self, label: &str) {
+        let bounds = self.wait_for_item(label, |n| {
+            n.role() == Role::Button && n.label() == Some(tr(label)) && !n.is_disabled()
+        });
+        assert!(bounds.x0 >= 0. && bounds.x1 <= f64::from(self.viewport.x));
+        assert!(bounds.y0 >= 0. && bounds.y1 <= f64::from(self.viewport.y));
+        let pos = egui::pos2(
+            ((bounds.x0 + bounds.x1) / 2.) as f32,
+            ((bounds.y0 + bounds.y1) / 2.) as f32,
+        );
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+        self.frame(vec![button(false)]);
+    }
+
     fn click(&mut self, title: &str) {
         let end = Instant::now() + Duration::from_secs(5);
         loop {
@@ -137,8 +202,10 @@ fn selecting_search_results_returns_to_the_unsaved_cd_and_retries_the_same_creat
     assert_eq!(dialog.data.credits[0].name, "Performer");
     assert_eq!(dialog.data.description, "1 · Opening");
     assert_eq!(writes.load(Ordering::SeqCst), 0);
+    panel.editor.dialog.as_mut().unwrap().tags = "Live，Vocal, Live".into();
     panel.click("创建专辑");
     panel.click("重试确认保存");
+    assert!(panel.editor.recent_tags.is_empty());
     let end = Instant::now() + Duration::from_secs(5);
     while panel.editor.dialog.is_some() {
         panel.frame(vec![]);
@@ -149,6 +216,7 @@ fn selecting_search_results_returns_to_the_unsaved_cd_and_retries_the_same_creat
         matches!(panel.event,Some(EditorEvent::Saved{kind,id,created:true}) if kind == "cd_album" && id == "album")
     );
     assert_eq!(writes.load(Ordering::SeqCst), 2);
+    assert_eq!(panel.editor.recent_tags, ["Live", "Vocal"]);
 }
 
 #[test]

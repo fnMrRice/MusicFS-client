@@ -26,6 +26,25 @@ fn restore_cd_location_for_the_same_server_only() {
     assert!(WorkWindows::new(&prefs, "another").location.is_none());
 }
 
+#[test]
+fn recent_work_tags_survive_restart_for_the_same_server() {
+    let mut prefs = Preferences::default();
+    let mut windows = WorkWindows::new(&prefs, "first");
+    assert!(!windows.store_changes(&mut prefs));
+    windows.editor.recent_tags = vec!["Live".into(), "Soundtrack".into()];
+    assert!(windows.store_changes(&mut prefs));
+    assert!(!windows.store_changes(&mut prefs));
+    let restored = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+    assert_eq!(
+        WorkWindows::new(&restored, "first").editor.recent_tags,
+        ["Live", "Soundtrack"]
+    );
+    assert!(WorkWindows::new(&restored, "second")
+        .editor
+        .recent_tags
+        .is_empty());
+}
+
 struct NativeView<'a> {
     app: SignedUi,
     ctx: egui::Context,
@@ -338,7 +357,7 @@ fn creates_filters_and_edits_asmr_and_radio_in_native_windows() {
         view.app.navigate(Screen::Works(kind.into()));
         view.wait_for(tr(create), true);
         view.fill_field(tr("作品标题"), &title);
-        view.fill_field(tr("标签（每行一个）"), &tag);
+        view.fill_field(tr("标签"), &tag);
         view.wait_for(tr(create), true);
         view.wait_for(tr("‹  返回作品列表"), true);
 

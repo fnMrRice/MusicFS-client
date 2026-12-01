@@ -140,6 +140,10 @@ impl Catalog {
 
     fn all_track_actions(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
         style::menu_button(ui, tr("更多"), |ui| {
+            if style::button(ui, tr("显示已忽略音乐")).clicked() {
+                self.open_ignored = true;
+                ui.close_menu();
+            }
             if style::button(ui, tr("新建曲目")).clicked() {
                 self.creation = Some(Default::default());
                 ui.close_menu();

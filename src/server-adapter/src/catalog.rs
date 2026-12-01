@@ -140,6 +140,21 @@ impl ServerSession {
             .await
     }
 
+    pub async fn ignored_tracks(&self, cursor: Option<&str>) -> Result<Page<Track>> {
+        let mut url = self.page_url("library/tracks", "after", cursor);
+        url.query_pairs_mut().append_pair("ignoredOnly", "true");
+        self.track_page(url).await
+    }
+
+    pub async fn set_source_ignored(&self, source: &str, ignored: bool) -> Result<()> {
+        let url = self.url(&format!("library/sources/{}/ignored", check_id(source)?));
+        let body = serde_json::json!({ "ignored": ignored });
+        let key = uuid::Uuid::new_v4().to_string();
+        self.send_with_headers(Method::PUT, url, Some(&body), &[("Idempotency-Key", &key)])
+            .await
+            .map(|_| ())
+    }
+
     pub async fn sourced_tracks(
         &self,
         provider: Option<&str>,

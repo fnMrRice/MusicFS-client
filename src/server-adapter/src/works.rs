@@ -226,6 +226,25 @@ impl Package {
 }
 
 impl ServerSession {
+    pub async fn delete_work(&self, work_id: &str) -> Result<()> {
+        let url = self.url(&format!("works/{}", check_id(work_id)?));
+        self.send(Method::DELETE, url, None).await.map(|_| ())
+    }
+
+    pub async fn cleanup_database(&self) -> Result<usize> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Cleanup {
+            deleted_works: usize,
+        }
+        let result: Cleanup = decode(
+            self.send(Method::POST, self.url("database/cleanup"), None)
+                .await?,
+        )
+        .await?;
+        Ok(result.deleted_works)
+    }
+
     pub async fn content_types(&self) -> Result<Vec<WorkType>> {
         let items: Items<ContentType> = decode(
             self.send(Method::GET, self.url("content-types"), None)

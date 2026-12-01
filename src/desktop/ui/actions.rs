@@ -16,6 +16,7 @@ enum Target {
     New(String),
 }
 enum Change {
+    SourceVisibility,
     Favorite(String, bool),
     Favorites(Vec<String>, Option<String>),
     Playlist,
@@ -44,11 +45,30 @@ pub struct Actions {
 
 #[derive(Default)]
 pub struct Update {
+    pub source_visibility: bool,
     pub playlists: bool,
     pub favorites: bool,
 }
 
 impl Actions {
+    pub fn set_source_ignored(
+        &mut self,
+        ctx: &egui::Context,
+        svc: Services<'_>,
+        id: String,
+        ignored: bool,
+    ) {
+        if self.busy() {
+            return;
+        }
+        let server = svc.server.clone();
+        self.notice = None;
+        self.pending = Some(Task::spawn(svc.runtime, ctx, async move {
+            server.set_source_ignored(&id, ignored).await?;
+            Ok(Change::SourceVisibility)
+        }));
+    }
+
     pub fn busy(&self) -> bool {
         self.pending.is_some()
     }
@@ -164,6 +184,7 @@ impl Actions {
         if let Some(result) = self.pending.as_mut().and_then(Task::poll) {
             self.pending = None;
             match result {
+                Ok(Change::SourceVisibility) => update.source_visibility = true,
                 Ok(Change::Favorites(ids, error)) => {
                     for id in ids {
                         self.favorites.record(id, true);

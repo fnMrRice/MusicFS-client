@@ -1,10 +1,12 @@
+mod source_row;
+
 use super::{resource::Resource, work_gallery as gallery, BrowseAction};
 use crate::ui::style::ComboBoxMotion;
 use crate::{
     i18n::tr,
     ui::{style, Artwork, Services},
 };
-use eframe::egui::{self, FontId, RichText};
+use eframe::egui::{self, RichText};
 use musicfs_player_core::Track;
 use musicfs_server_adapter::{AudioNode, PackageAudio, Work, WorkDetail, WorkType};
 use std::collections::HashMap;
@@ -30,8 +32,12 @@ impl Detail {
 
     pub(super) fn saved(&mut self, id: &str) {
         if self.id == id {
-            self.data = Resource::default();
+            self.reload();
         }
+    }
+
+    pub(super) fn reload(&mut self) {
+        self.data = Resource::default();
     }
 
     fn load(&mut self, ui: &egui::Ui, svc: Services<'_>) {
@@ -104,6 +110,9 @@ impl Detail {
                 }
                 if kind.id == "cd_album" && style::button(ui, tr("搜索在线资料")).clicked() {
                     return Some(BrowseAction::SearchWork(data.work.clone()));
+                }
+                if style::button(ui, tr("删除作品")).clicked() {
+                    return Some(BrowseAction::DeleteWork(data.work.clone()));
                 }
                 None
             })
@@ -194,44 +203,23 @@ fn summary(
     });
 }
 
-fn duration(ms: Option<u64>) -> String {
-    ms.map(|v| format!("{}:{:02}", v / 60_000, v / 1000 % 60))
-        .unwrap_or_else(|| "—".into())
-}
-
-fn group_queue(nodes: &[&AudioNode], selected: Option<&str>) -> Option<BrowseAction> {
-    let mut tracks = Vec::new();
-    for node in nodes {
-        let Some(source) = &node.source_track_id else {
-            continue;
-        };
-        if selected.is_some_and(|id| id != node.id) {
-            continue;
-        }
-        let track = Track {
-            id: source.clone(),
-            artist_ids: vec![],
-            playback_origin: None,
-            source_only: true,
-            title: node.title.clone(),
-            artists: node.artists.clone(),
-            album: node.album.clone(),
-            source_track_id: Some(source.clone()),
-            version_name: None,
-            forced_source_track_id: None,
-            duration_ms: node.duration_ms,
-            cover_object_id: node.cover_object_id.clone(),
-            online_cover_path: None,
-        };
-        if selected.is_some() {
-            return Some(BrowseAction::Play(track));
-        }
-        tracks.push(track);
-    }
-    if tracks.is_empty() {
-        return None;
-    }
-    Some(BrowseAction::PlayAll(tracks))
+fn queue_track(node: &AudioNode) -> Option<Track> {
+    let source = node.source_track_id.as_ref()?;
+    Some(Track {
+        id: source.clone(),
+        artist_ids: vec![],
+        playback_origin: None,
+        source_only: true,
+        title: node.title.clone(),
+        artists: node.artists.clone(),
+        album: node.album.clone(),
+        source_track_id: Some(source.clone()),
+        version_name: None,
+        forced_source_track_id: None,
+        duration_ms: node.duration_ms,
+        cover_object_id: node.cover_object_id.clone(),
+        online_cover_path: None,
+    })
 }
 
 fn show_audio(
@@ -275,111 +263,24 @@ fn show_audio(
                     )
                     .clicked()
                     {
-                        choice = group_queue(nodes, None);
+                        choice = Some(BrowseAction::PlayAll(
+                            nodes.iter().filter_map(|n| queue_track(n)).collect(),
+                        ));
                     }
                 });
             });
             for (index, node) in nodes.iter().enumerate() {
-                if ui
-                    .push_id(&node.id, |ui| track_row(ui, svc, artwork, node, index + 1))
+                if let Some(action) = ui
+                    .push_id(&node.id, |ui| {
+                        source_row::show(ui, svc, artwork, node, index + 1)
+                    })
                     .inner
                 {
-                    choice = group_queue(nodes, Some(&node.id));
+                    choice = Some(action);
                 }
             }
             ui.add_space(8.);
         });
     }
     choice
-}
-
-fn track_row(
-    ui: &mut egui::Ui,
-    svc: Services<'_>,
-    artwork: &mut Artwork,
-    node: &AudioNode,
-    index: usize,
-) -> bool {
-    let can_play = node.source_track_id.is_some();
-    let (rect, response) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 54.),
-        if can_play {
-            egui::Sense::click()
-        } else {
-            egui::Sense::hover()
-        },
-    );
-    response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, can_play, &node.title));
-    if !ui.is_rect_visible(rect) {
-        return false;
-    }
-    let dark = ui.visuals().dark_mode;
-    let muted = style::muted(dark);
-    let fill = if can_play {
-        style::interaction(ui, &response).color(
-            style::surface(dark),
-            style::hovered(dark),
-            style::accent_soft(ui),
-        )
-    } else {
-        style::surface(dark)
-    };
-    ui.painter().rect_filled(rect, 6, fill);
-    ui.painter().text(
-        egui::pos2(rect.left() + 18., rect.center().y),
-        egui::Align2::CENTER_CENTER,
-        index.to_string(),
-        FontId::proportional(13.),
-        muted,
-    );
-    let cover = egui::Rect::from_min_size(rect.min + egui::vec2(38., 7.), egui::Vec2::splat(40.));
-    artwork.paint(ui, cover, svc, node.cover_object_id.as_deref());
-    let right = rect.right() - 86.;
-    let title_y = if node.artists.is_empty() {
-        rect.center().y - 10.
-    } else {
-        rect.top() + 6.
-    };
-    let text_area = |y| {
-        egui::Rect::from_min_max(
-            egui::pos2(cover.right() + 12., y),
-            egui::pos2(right, rect.bottom()),
-        )
-    };
-    gallery::lines(
-        ui,
-        text_area(title_y),
-        &node.title,
-        style::bold(ui, 15.),
-        if can_play { style::text(dark) } else { muted },
-        1,
-    );
-    if !node.artists.is_empty() {
-        gallery::lines(
-            ui,
-            text_area(rect.top() + 29.),
-            &node.artists.join(" / "),
-            FontId::proportional(12.),
-            muted,
-            1,
-        );
-    }
-    let end = if can_play {
-        duration(node.duration_ms)
-    } else {
-        tr("不可播放").into()
-    };
-    ui.painter().text(
-        egui::pos2(rect.right() - 12., rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        end,
-        FontId::proportional(13.),
-        muted,
-    );
-    can_play
-        && response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(tr("从此曲目播放"))
-            .clicked()
 }

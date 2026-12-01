@@ -67,6 +67,7 @@ pub(super) enum EntryAction {
     Open,
     Edit,
     Search,
+    Delete,
 }
 
 fn menu(ui: &mut egui::Ui, is_cd: bool) -> Option<EntryAction> {
@@ -74,6 +75,7 @@ fn menu(ui: &mut egui::Ui, is_cd: bool) -> Option<EntryAction> {
         ("查看详情", EntryAction::Open),
         ("编辑作品资料", EntryAction::Edit),
         ("搜索在线资料", EntryAction::Search),
+        ("删除作品", EntryAction::Delete),
     ] {
         if matches!(action, EntryAction::Search) && !is_cd {
             continue;

@@ -26,6 +26,7 @@ mod search_tests;
 
 #[derive(Default)]
 pub struct Catalog {
+    pub(super) open_ignored: bool,
     pub matching: super::matching::Matching,
     pub album_merge: super::album_merge::AlbumMerge,
     folders: super::folders::Folders,

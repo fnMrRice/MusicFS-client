@@ -10,6 +10,10 @@ impl SignedUi {
     pub(super) fn page(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
         let screen = self.screen.clone();
         let query = match screen {
+            Screen::IgnoredTracks => {
+                self.ignored_sources_page(ui, svc);
+                return;
+            }
             Screen::Library => {
                 let Some(query) = self.catalog.library(ui, svc) else {
                     return;
@@ -50,7 +54,7 @@ impl SignedUi {
                             )
                         })
                         .inner;
-                    self.browse_action(svc, q);
+                    self.browse_action(ui.ctx(), svc, q);
                     return;
                 }
                 TrackQuery::History
@@ -71,7 +75,7 @@ impl SignedUi {
                 if outcome.more_local {
                     self.load_lists(ui.ctx(), svc);
                 }
-                self.browse_action(svc, outcome.action);
+                self.browse_action(ui.ctx(), svc, outcome.action);
                 return;
             }
             Screen::Playlist(id) => {
@@ -119,7 +123,7 @@ impl SignedUi {
                 let q = self
                     .browse
                     .recommendations(ui, svc, &mut self.catalog.artwork);
-                self.browse_action(svc, q);
+                self.browse_action(ui.ctx(), svc, q);
                 return;
             }
             Screen::Works(id) => {
@@ -131,7 +135,7 @@ impl SignedUi {
                     &id,
                     &mut self.work_windows.view,
                 );
-                self.browse_action(svc, q);
+                self.browse_action(ui.ctx(), svc, q);
                 return;
             }
             Screen::Settings => return,
@@ -150,6 +154,8 @@ impl SignedUi {
             self.open_credit(link);
         } else if let Some(origin) = self.catalog.origin_navigation.take() {
             self.open_origin(&origin);
+        } else if std::mem::take(&mut self.catalog.open_ignored) {
+            self.navigate(Screen::IgnoredTracks);
         }
     }
     pub(super) fn open_credit(&mut self, link: crate::ui::CreditLink) {
@@ -159,16 +165,25 @@ impl SignedUi {
 
     pub(super) fn browse_action(
         &mut self,
+        ctx: &egui::Context,
         svc: Services<'_>,
         request: Option<crate::browse::BrowseAction>,
     ) {
         use crate::browse::BrowseAction;
         if let Some(request) = request {
             let result = match request {
+                BrowseAction::IgnoreSource(id) => {
+                    self.actions.set_source_ignored(ctx, svc, id, true);
+                    return;
+                }
                 BrowseAction::CreateWork(kind) => {
                     if let Some(kind) = self.browse.types().iter().find(|t| t.id == kind) {
                         self.work_windows.create(kind);
                     }
+                    return;
+                }
+                BrowseAction::DeleteWork(work) => {
+                    self.work_windows.delete(work);
                     return;
                 }
                 BrowseAction::EditWork(work) => {

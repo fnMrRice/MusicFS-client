@@ -1,4 +1,8 @@
 {
+  "清理数据库": ["Clean up database","清理資料庫","データベースを整理"],
+  "确认清理": ["Confirm cleanup","確認清理","整理を実行"],
+  "清理会永久移除已标记删除的作品记录，保留本地文件。": ["Cleanup permanently removes records of deleted works. Local files are preserved.","清理會永久移除已標記刪除的作品紀錄，保留本機檔案。","削除済みの作品の記録を完全に削除します。ローカルファイルは保持されます。"],
+  "已清理 {0} 个作品。": ["Works removed: {0}.","已清理 {0} 個作品。","削除した作品数：{0}。"],
   "资源位置": ["Resource locations", "資源位置", "リソースの場所"],
   "尚未配置资源位置": ["No resource locations configured", "尚未設定資源位置", "リソースの場所は未設定です"],
   "在服务端的 resourceLocations 中配置此插件可读取的位置。": ["Set the locations this plugin can read under resourceLocations in the server configuration.", "在伺服器的 resourceLocations 中設定此外掛程式可讀取的位置。", "このプラグインに読み取りを許可する場所は、サーバー設定の resourceLocations で指定します。"],

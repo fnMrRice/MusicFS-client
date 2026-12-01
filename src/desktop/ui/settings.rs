@@ -1,4 +1,5 @@
 mod audio;
+mod database;
 mod plugins;
 mod sources;
 pub(super) use sources::CdRootSetup;
@@ -11,13 +12,14 @@ use crate::{
 };
 use eframe::egui;
 
-const SECTIONS: [&str; 7] = [
+const SECTIONS: [&str; 8] = [
     "音乐源",
     "插件管理",
     "播放配置",
     "音效与输出",
     "外观与语言",
     "服务器连接",
+    "数据库",
     "关于",
 ];
 
@@ -25,6 +27,7 @@ const SECTIONS: [&str; 7] = [
 pub(super) struct Settings {
     tab: usize,
     audio: audio::AudioSettingsUi,
+    database: database::Database,
     plugins: plugins::Plugins,
     sources: sources::Sources,
 }
@@ -129,6 +132,7 @@ impl Settings {
                             *action = Some(HostAction::Logout);
                         }
                     }
+                    6 => self.database.show(ui, svc),
                     _ => {
                         egui::Grid::new("about").spacing([20., 12.]).show(ui, |ui| {
                             for (label, value) in [

@@ -13,6 +13,7 @@ pub struct SourcePlaylist {
 pub enum Screen {
     #[default]
     Library,
+    IgnoredTracks,
     Search,
     Recommendations,
     Playlists,
@@ -27,6 +28,7 @@ impl Screen {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Library => tr("曲目列表"),
+            Self::IgnoredTracks => tr("已忽略音乐"),
             Self::Search => tr("搜索"),
             Self::Recommendations => tr("推荐"),
             Self::Playlists => tr("歌单管理"),

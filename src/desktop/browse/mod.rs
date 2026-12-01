@@ -19,8 +19,10 @@ use self::{
 };
 
 pub enum BrowseAction {
+    IgnoreSource(String),
     CreateWork(String),
     EditWork(musicfs_server_adapter::Work),
+    DeleteWork(musicfs_server_adapter::Work),
     SearchWork(musicfs_server_adapter::Work),
     Play(Track),
     Next(Track),
@@ -50,6 +52,11 @@ pub struct BrowseUi {
 }
 
 impl BrowseUi {
+    pub(crate) fn invalidate_audio(&mut self) {
+        self.works.invalidate_audio();
+        self.history.invalidate_audio();
+    }
+
     pub fn poll_types(&mut self, ctx: &egui::Context, rt: &Handle, session: &ServerSession) {
         self.types.poll();
         if !self.types.started {
@@ -90,6 +97,11 @@ impl BrowseUi {
     }
     pub(crate) fn work_list_changed(&mut self, kind: &str) {
         self.works.invalidate(kind);
+    }
+
+    pub(crate) fn work_deleted(&mut self, kind: &str, id: &str) {
+        self.works.deleted(kind, id);
+        self.history.deleted(kind, id);
     }
     pub fn recommendations(
         &mut self,

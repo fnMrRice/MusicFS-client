@@ -98,6 +98,7 @@ impl Catalog {
 
     pub(in crate::ui) fn invalidate_library(&mut self) {
         self.cache = Default::default();
+        self.folders.reload();
         self.categories = Default::default();
         self.reset_tracks();
     }

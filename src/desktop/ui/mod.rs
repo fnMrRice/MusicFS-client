@@ -7,6 +7,7 @@ mod cover_file;
 mod data;
 mod favorites;
 mod folders;
+mod ignored;
 mod login;
 mod matching;
 mod navigation;
@@ -86,6 +87,7 @@ pub struct DesktopUi {
 
 #[derive(Default)]
 struct SignedUi {
+    ignored_tracks: Pages<musicfs_server_adapter::Track>,
     work_windows: work_windows::WorkWindows,
     settings: settings::Settings,
     screen: Screen,
@@ -251,6 +253,7 @@ impl SignedUi {
     }
     fn set_screen(&mut self, screen: Screen) {
         if self.screen != screen {
+            self.ignored_tracks = Pages::default();
             self.catalog.playlist = Default::default();
             self.catalog.leave_lists();
             if matches!(self.screen, Screen::Playlists | Screen::SourcePlaylist(_)) {
@@ -303,6 +306,11 @@ impl SignedUi {
     ) -> Option<HostAction> {
         self.browse.poll_types(ctx, svc.runtime, svc.server);
         let updated = self.actions.poll();
+        if updated.source_visibility {
+            self.catalog.invalidate_library();
+            self.browse.invalidate_audio();
+            self.ignored_tracks = Pages::default();
+        }
         self.actions.favorites.sync(ctx, svc.runtime, svc.server);
         if updated.playlists {
             self.lists = Pages::default();

@@ -29,6 +29,12 @@ pub(super) struct Works {
 }
 
 impl Works {
+    pub(super) fn invalidate_audio(&mut self) {
+        if let Some(detail) = &mut self.detail {
+            detail.reload();
+        }
+    }
+
     pub(super) fn open(&mut self, kind: &str, id: &str) {
         *self = Self {
             kind: kind.into(),
@@ -55,6 +61,13 @@ impl Works {
         if self.kind == kind {
             self.pages = Pages::default();
             self.gallery = gallery::Gallery::default();
+        }
+    }
+
+    pub(super) fn deleted(&mut self, kind: &str, id: &str) {
+        self.invalidate(kind);
+        if self.detail.as_ref().is_some_and(|detail| detail.id() == id) {
+            self.detail = None;
         }
     }
 
@@ -115,6 +128,9 @@ impl Works {
                         }
                         gallery::EntryAction::Search => {
                             action = Some(BrowseAction::SearchWork(work.clone()))
+                        }
+                        gallery::EntryAction::Delete => {
+                            action = Some(BrowseAction::DeleteWork(work.clone()))
                         }
                     }
                     ui.ctx().request_repaint();
@@ -219,6 +235,21 @@ pub(super) struct History {
 }
 
 impl History {
+    pub(super) fn invalidate_audio(&mut self) {
+        if let Some(detail) = &mut self.detail {
+            detail.reload();
+        }
+    }
+
+    pub(super) fn deleted(&mut self, kind: &str, id: &str) {
+        if self.kind == kind {
+            self.data = Resource::default();
+            if self.detail.as_ref().is_some_and(|detail| detail.id() == id) {
+                self.detail = None;
+            }
+        }
+    }
+
     pub(super) fn saved(&mut self, kind: &str, id: &str) {
         if self.kind == kind {
             self.data = Resource::default();

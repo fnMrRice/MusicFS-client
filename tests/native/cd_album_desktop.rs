@@ -87,6 +87,71 @@ impl NativeView<'_> {
     }
 }
 
+#[test]
+fn marking_a_work_and_cleaning_up_require_separate_user_actions() {
+    use crate::ui::http_fixture::session_with_response;
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    let writes = Arc::new(Mutex::new(Vec::new()));
+    let seen = writes.clone();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = rt.block_on(session_with_response(move |method, url| {
+        let body = match (method, url.path()) {
+            ("GET", "/api/v1/content-types") => json!({"items": [{
+                "id":"asmr", "name":"ASMR",
+                "library":{"order":1,"icon":"music"}
+            }]}),
+            ("GET", "/api/v1/works/recording") => json!({
+                "workId":"recording","contentType":"asmr","title":"Field recording",
+                "description":"","credits":[],"tags":[],"revision":1,"showInTrackList":false
+            }),
+            ("DELETE", "/api/v1/works/recording") => {
+                seen.lock().unwrap().push("delete");
+                return ("204 No Content", "", vec![]);
+            }
+            ("POST", "/api/v1/database/cleanup") => {
+                seen.lock().unwrap().push("cleanup");
+                json!({"deletedWorks":1})
+            }
+            _ => json!({"items":[]}),
+        };
+        ("200 OK", "application/json", body.to_string().into_bytes())
+    }));
+    let activity = server.listen_activity(|| {});
+    let player = Player::new(|_| Err("Unexpected playback".into())).unwrap();
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut view = NativeView {
+        app: SignedUi::default(),
+        ctx,
+        prefs: Default::default(),
+        svc: Services {
+            runtime: rt.handle(),
+            server: &server,
+            activity: &activity,
+            player: &player,
+        },
+    };
+    view.app.navigate(Screen::Works("asmr".into()));
+    view.app.browse.open_work("asmr", "recording");
+    view.wait_for(tr("删除作品"), true);
+    view.wait_for(tr("取消"), true);
+    assert!(writes.lock().unwrap().is_empty());
+    view.wait_for(tr("删除作品"), true);
+    view.wait_for(tr("确认删除"), true);
+    view.wait_for(tr("尚未收录音声作品"), false);
+    assert_eq!(*writes.lock().unwrap(), ["delete"]);
+
+    view.app.navigate(Screen::Settings);
+    view.wait_for(tr("数据库"), true);
+    view.wait_for(tr("清理数据库"), true);
+    assert_eq!(*writes.lock().unwrap(), ["delete"]);
+    view.wait_for(tr("确认清理"), true);
+    view.wait_for(&tr("已清理 {0} 个作品。").replace("{0}", "1"), false);
+    assert_eq!(*writes.lock().unwrap(), ["delete", "cleanup"]);
+}
+
 // 在仅启用 CD 来源的专用临时实例执行，允许目录含有 CUE、EAC 日志、封面和 WAV。
 #[test]
 #[ignore = "requires an isolated MusicFS server and CD rip fixture"]

@@ -28,6 +28,7 @@ enum Choice {
     Play,
     Next,
     Default,
+    Ignore,
 }
 
 #[derive(Default)]
@@ -148,9 +149,7 @@ impl Versions {
         ui.horizontal_centered(|ui| {
             ui.add_space(25.);
             let menu = matching.filter(|_| group.choices().count() > 1);
-            let controls = if menu.is_some() { 4. } else { 3. };
-            let name_w =
-                (ui.available_width() - controls * (30. + ui.spacing().item_spacing.x)).max(40.);
+            let name_w = (ui.available_width() - 4. * (30. + ui.spacing().item_spacing.x)).max(40.);
             ui.allocate_ui_with_layout(
                 egui::vec2(name_w, 48.),
                 egui::Layout::top_down(egui::Align::Min),
@@ -205,9 +204,6 @@ impl Versions {
             {
                 choice = Some(Choice::Next);
             }
-            let Some(manager) = menu else {
-                return;
-            };
             let more = icons::button(ui, "more", tr("更多操作"), 30., 18.);
             let popup = more.id.with("source-menu");
             if more.clicked() {
@@ -220,11 +216,26 @@ impl Versions {
                 egui::PopupCloseBehavior::CloseOnClick,
                 |ui| {
                     ui.set_min_width(146.);
-                    manager.unlink_button(ui, src, t);
+                    if style::add_button(
+                        ui,
+                        !actions.busy() && !busy,
+                        egui::Button::new(tr("忽略此来源")),
+                    )
+                    .clicked()
+                    {
+                        choice = Some(Choice::Ignore);
+                        ui.close_menu();
+                    }
+                    if let Some(manager) = menu {
+                        manager.unlink_button(ui, src, t);
+                    }
                 },
             );
         });
         match choice {
+            Some(Choice::Ignore) => {
+                actions.set_source_ignored(ui.ctx(), svc, src.source_track_id.clone(), true);
+            }
             Some(action @ (Choice::Play | Choice::Next)) => {
                 if let Some(item) = queue_version(t, Some(&src.source_track_id)) {
                     let item = item.from_origin(&self.origin);

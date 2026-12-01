@@ -295,7 +295,7 @@ impl Folders {
         self.draft.clear();
         self.reload();
     }
-    fn reload(&mut self) {
+    pub(super) fn reload(&mut self) {
         self.children = Pages::default();
         self.tracks = Pages::default();
         self.all = None;

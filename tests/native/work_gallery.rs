@@ -116,7 +116,7 @@ fn right_click_and_keyboard_menu_offer_actions_for_the_same_entry() {
         let (opened, choice) = frame(events);
         assert!(choice.is_none());
         let (settled, _) = frame(vec![]);
-        for label in ["查看详情", "搜索在线资料"] {
+        for label in ["查看详情", "搜索在线资料", "删除作品"] {
             assert!(
                 node(&opened, label)
                     .or_else(|| node(&settled, label))

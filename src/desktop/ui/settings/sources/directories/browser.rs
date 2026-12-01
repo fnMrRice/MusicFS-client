@@ -69,12 +69,13 @@ impl Browser {
                 self.reset();
                 load = true;
             }
-            ui.label(
-                self.path
-                    .last()
-                    .map(String::as_str)
-                    .unwrap_or_else(|| tr(if resource_locations { "资源位置" } else { "允许访问的目录" })),
-            );
+            ui.label(self.path.last().map(String::as_str).unwrap_or_else(|| {
+                tr(if resource_locations {
+                    "资源位置"
+                } else {
+                    "允许访问的目录"
+                })
+            }));
         });
         if self.page.status(ui) {
             self.reset();

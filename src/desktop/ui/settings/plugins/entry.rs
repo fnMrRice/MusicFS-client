@@ -76,7 +76,9 @@ pub(super) fn show(
                 for id in &reader.location_ids {
                     ui.monospace(format!("resource://{id}"));
                 }
-                ui.weak(tr("在服务端的 resourceLocations 中配置此插件可读取的位置。"));
+                ui.weak(tr(
+                    "在服务端的 resourceLocations 中配置此插件可读取的位置。",
+                ));
             }
         }
         if purposes.contains("scraper") {
@@ -134,7 +136,9 @@ pub(super) fn show(
                 }
                 if instance.runtime_state == "pending_configuration" {
                     ui.weak(tr(match plugin.plugin_id.as_str() {
-                        "musicfs.plugin.source.localfiles" => "请从资源获取插件提供的位置中选择音乐目录。",
+                        "musicfs.plugin.source.localfiles" => {
+                            "请从资源获取插件提供的位置中选择音乐目录。"
+                        }
                         _ if directory_source => "请从允许访问的目录中选择音乐目录。",
                         "musicfs.plugin.decoder.ffmpeg" => {
                             "请在服务端配置可用的 FFmpeg 和 ffprobe 路径。"
@@ -202,7 +206,11 @@ fn infrastructure(ui: &mut egui::Ui, plugin: &Plugin) -> bool {
             row(
                 ui,
                 tr("业务配置"),
-                tr(if v.configured { "已配置" } else { "未配置" }),
+                tr(if v.configured {
+                    "已配置"
+                } else {
+                    "未配置"
+                }),
             );
         }
     }

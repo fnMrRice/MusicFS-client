@@ -136,11 +136,9 @@ impl Local {
                 self.editor = Some(editor);
             }
         }
-        if let Some(event) = self
-            .editor
-            .as_mut()
-            .and_then(|editor| editor.show(ui, svc, id, plugin_id == "musicfs.plugin.source.localfiles"))
-        {
+        if let Some(event) = self.editor.as_mut().and_then(|editor| {
+            editor.show(ui, svc, id, plugin_id == "musicfs.plugin.source.localfiles")
+        }) {
             self.editor = None;
             match event {
                 Event::Close => {}

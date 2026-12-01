@@ -35,10 +35,11 @@ fn additions_preserve_existing_root_bindings_and_import_defaults() {
     let mut editor = Editor::new(config, Action::Add);
     editor
         .selected
-        .push(("new".into(), "New".into(), "/allowed/new".into()));
+        .push(("new".into(), "New".into(), "resource://music/new".into()));
     editor.options.max_depth = 3;
     let body = editor.body();
     assert_eq!(body["musicRoots"][0], json!({"id":"old","name":"Original"}));
+    assert_eq!(body["musicRoots"][1]["path"], "resource://music/new");
     assert_eq!(body["musicRoots"][1]["importDefaults"]["maxDepth"], 3);
     assert_eq!(
         body["importDefaults"]["excludePatterns"],

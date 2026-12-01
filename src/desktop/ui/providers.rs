@@ -6,8 +6,8 @@ use crate::{
     task::Task,
 };
 use eframe::egui;
+use musicfs_server_adapter::online_playlists::PluginIdentity;
 use serde::Deserialize;
-use std::collections::HashMap;
 
 pub(super) fn dropdown(id: &'static str, width: f32) -> egui::ComboBox {
     egui::ComboBox::from_id_salt(id)
@@ -68,12 +68,6 @@ pub(super) fn disabled_select(
     );
 }
 #[derive(Deserialize)]
-struct Identity {
-    name: String,
-    #[serde(default, rename = "localizedNames")]
-    names: HashMap<String, String>,
-}
-#[derive(Deserialize)]
 struct Root {
     id: String,
     name: String,
@@ -82,7 +76,7 @@ struct Root {
 struct Provider {
     id: String,
     name: String,
-    plugin: Option<Identity>,
+    plugin: Option<PluginIdentity>,
     #[serde(default)]
     roots: Option<Vec<Root>>,
 }
@@ -95,10 +89,7 @@ impl Provider {
                 &self.name
             };
         };
-        language_tags()
-            .iter()
-            .find_map(|&key| plugin.names.get(key).map(String::as_str))
-            .unwrap_or(&plugin.name)
+        plugin.label(language_tags())
     }
 }
 #[derive(Default)]

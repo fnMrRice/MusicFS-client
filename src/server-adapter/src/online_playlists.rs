@@ -3,7 +3,7 @@ use super::{check_id, decode, http_client, online_track::online_id, Page, Result
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
-use std::{collections::HashMap, time::Duration};
+use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Deserialize)]
 pub struct Directory {
@@ -22,7 +22,7 @@ pub struct OnlineSource {
     pub account_id: Option<String>,
     pub account_revision: Option<String>,
     pub name: Option<String>,
-    pub(crate) plugin: Option<Plugin>,
+    pub(crate) plugin: Option<PluginIdentity>,
     #[serde(default)]
     capabilities: Vec<Capability>,
 }
@@ -33,12 +33,34 @@ struct Capability {
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Plugin {
-    pub(crate) name: String,
+pub struct PluginIdentity {
+    pub name: BTreeMap<String, String>,
     #[serde(default)]
-    pub(crate) localized_names: HashMap<String, String>,
+    pub description: BTreeMap<String, String>,
     #[serde(default)]
-    features: Vec<String>,
+    pub features: Vec<String>,
+    #[serde(default, rename = "type")]
+    pub types: Vec<String>,
+}
+
+impl PluginIdentity {
+    pub fn localized<'a>(values: &'a BTreeMap<String, String>, languages: &[&str]) -> &'a str {
+        languages
+            .iter()
+            .find_map(|tag| {
+                values
+                    .iter()
+                    .find(|(key, text)| {
+                        key.replace('_', "-").eq_ignore_ascii_case(tag) && !text.is_empty()
+                    })
+                    .map(|(_, text)| text.as_str())
+            })
+            .or_else(|| values.get("common").map(String::as_str))
+            .unwrap_or_default()
+    }
+    pub fn label(&self, languages: &[&str]) -> &str {
+        Self::localized(&self.name, languages)
+    }
 }
 
 impl OnlineSource {
@@ -57,18 +79,12 @@ impl OnlineSource {
                 .clone()
                 .unwrap_or_else(|| self.instance_id.clone());
         };
-        let label = languages
-            .iter()
-            .find_map(|t| plugin.localized_names.get(*t))
-            .unwrap_or(&plugin.name);
+        let label = plugin.label(languages);
         match self.name.as_deref().filter(|n| {
-            !n.is_empty()
-                && *n != self.instance_id
-                && *n != plugin.name
-                && !plugin.localized_names.values().any(|s| s == n)
+            !n.is_empty() && *n != self.instance_id && !plugin.name.values().any(|s| s == n)
         }) {
             Some(name) if self.account_id.is_some() => format!("{label} · {name}"),
-            _ => label.clone(),
+            _ => label.to_owned(),
         }
     }
     pub fn imported_label(&self, languages: &[&str], account: &str) -> String {
@@ -78,13 +94,7 @@ impl OnlineSource {
         let platform = self
             .plugin
             .as_ref()
-            .map(|p| {
-                languages
-                    .iter()
-                    .find_map(|t| p.localized_names.get(*t))
-                    .unwrap_or(&p.name)
-                    .as_str()
-            })
+            .map(|p| p.label(languages))
             .unwrap_or(&self.instance_id);
         if account.is_empty() {
             platform.to_owned()
@@ -175,7 +185,7 @@ mod tests {
         let source: OnlineSource = serde_json::from_value(json!({
             "instanceId": "netease", "name":"Listener", "accountId":"current",
             "availability":"available", "authentication":"account",
-            "plugin":{"name":"NetEase","localizedNames":{"zh-CN":"网易云音乐"}},
+            "plugin":{"name":{"common":"NetEase","zh_CN":"网易云音乐"}},
             "capabilities":[{"name":"playlist.observe","supported":true}]
         }))
         .unwrap();

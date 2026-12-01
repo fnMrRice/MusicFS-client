@@ -23,19 +23,21 @@ pub(super) struct Snapshot {
     pub items: Vec<Plugin>,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-pub(super) struct Identity {
-    pub name: String,
-    pub localized_names: Translations,
-    pub features: Vec<String>,
+use musicfs_server_adapter::online_playlists::PluginIdentity;
+
+#[derive(Deserialize)]
+pub(super) struct MissingPermission {
+    pub permission: String,
+    pub providers: Vec<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Plugin {
     pub plugin_id: String,
-    pub plugin: Option<Identity>,
+    pub plugin: Option<PluginIdentity>,
+    #[serde(default)]
+    pub missing_permissions: Vec<MissingPermission>,
     pub version: String,
     pub instances: Vec<Instance>,
     #[serde(default)]
@@ -87,7 +89,6 @@ pub(super) struct Builtin {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Storage {
     pub backend: String,
-    pub mode: String,
     pub runtime_state: String,
 }
 
@@ -109,7 +110,7 @@ impl Plugin {
         self.plugin
             .as_ref()
             .map_or(crate::i18n::tr("未知来源"), |p| {
-                localized(&p.name, &p.localized_names)
+                p.label(crate::i18n::language_tags())
             })
     }
 
@@ -117,7 +118,7 @@ impl Plugin {
         let mut result: BTreeSet<_> = self
             .plugin
             .iter()
-            .flat_map(|p| &p.features)
+            .flat_map(|p| p.types.iter().chain(&p.features))
             .map(String::as_str)
             .collect();
         if self.role == "scraper" || self.instances.iter().any(|p| p.role == "scraper") {
@@ -132,11 +133,10 @@ impl Plugin {
     pub fn matches(&self, purposes: &BTreeSet<String>, text: &str) -> bool {
         (purposes.is_empty() || self.purposes().iter().any(|p| purposes.contains(*p)))
             && (self.plugin_id.to_lowercase().contains(text)
-                || self.plugin.iter().any(|p| {
-                    std::iter::once(&p.name)
-                        .chain(p.localized_names.values())
-                        .any(|s| s.to_lowercase().contains(text))
-                }))
+                || self
+                    .plugin
+                    .iter()
+                    .any(|p| p.name.values().any(|s| s.to_lowercase().contains(text))))
     }
 }
 

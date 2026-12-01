@@ -91,7 +91,7 @@ pub(super) fn path_id(id: &str) -> String {
 }
 pub(super) fn name(v: &Value) -> &str {
     let tag = locale();
-    let names = &v["plugin"]["localizedNames"];
+    let names = &v["plugin"]["name"];
     let script = match tag {
         "zh-TW" => "zh-Hant",
         "zh-CN" => "zh-Hans",
@@ -99,9 +99,14 @@ pub(super) fn name(v: &Value) -> &str {
     };
     [tag, script, tag.split('-').next().unwrap_or(tag)]
         .into_iter()
-        .find_map(|key| names[key].as_str().filter(|s| !s.is_empty()))
+        .find_map(|key| {
+            names
+                .get(key.replace('-', "_"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
         .or_else(|| {
-            ["/plugin/name", "/name", "/instanceId", "/id"]
+            ["/plugin/name/common", "/name", "/instanceId", "/id"]
                 .into_iter()
                 .find_map(|key| v.pointer(key)?.as_str().filter(|s| !s.is_empty()))
         })

@@ -64,6 +64,21 @@ pub(super) fn show(
                 .join(" · "),
         );
         row(ui, tr("插件 ID"), &plugin.plugin_id);
+        if let Some(identity) = &plugin.plugin {
+            let description = musicfs_server_adapter::online_playlists::PluginIdentity::localized(
+                &identity.description,
+                crate::i18n::language_tags(),
+            );
+            if !description.is_empty() {
+                ui.label(description);
+            }
+        }
+        for missing in &plugin.missing_permissions {
+            row(ui, tr("缺少权限"), &missing.permission);
+            if !missing.providers.is_empty() {
+                row(ui, tr("提供此权限的插件"), missing.providers.join(" · "));
+            }
+        }
         if purposes.contains("resource-acquisition") {
             if let Some(reader) = &plugin.builtin {
                 if let Some(protocols) = &reader.capabilities {
@@ -106,10 +121,8 @@ pub(super) fn show(
         if plugin.required {
             ui.strong(tr("必需"));
         }
-        if plugin.builtin.is_none() && plugin.storage.is_none() {
-            if let Some(v) = &plugin.execution {
-                row(ui, tr("运行方式"), mode(v));
-            }
+        if let Some(v) = &plugin.execution {
+            row(ui, tr("运行方式"), mode(v));
         }
         if infrastructure(ui, plugin) {
             return;
@@ -182,7 +195,10 @@ fn instance_name(plugin: &Plugin, instance: &Instance, online: Option<&Online>) 
                     !s.is_empty()
                         && *s != name
                         && *s != instance.instance_id
-                        && !plugin.plugin.as_ref().is_some_and(|p| p.name == *s)
+                        && !plugin
+                            .plugin
+                            .as_ref()
+                            .is_some_and(|p| p.name.values().any(|name| name == *s))
                 })
             });
         if let Some(account) = account {
@@ -201,7 +217,6 @@ fn row(ui: &mut egui::Ui, label: &str, value: impl Into<String>) {
 
 fn infrastructure(ui: &mut egui::Ui, plugin: &Plugin) -> bool {
     if let Some(v) = &plugin.builtin {
-        row(ui, tr("运行方式"), tr("服务端内置"));
         if !plugin.purposes().contains("resource-acquisition") {
             row(
                 ui,
@@ -219,7 +234,6 @@ fn infrastructure(ui: &mut egui::Ui, plugin: &Plugin) -> bool {
             "数据库为服务端必需组件，不能停用。后端由服务端启动配置选择，修改后需重启服务端。",
         ));
         row(ui, tr("数据库后端"), &v.backend);
-        row(ui, tr("运行方式"), mode(&v.mode));
         row(ui, tr("健康状态"), tr(state(&v.runtime_state)));
     }
     plugin.builtin.is_some() || plugin.storage.is_some()
@@ -227,8 +241,8 @@ fn infrastructure(ui: &mut egui::Ui, plugin: &Plugin) -> bool {
 
 fn mode(value: &str) -> &str {
     tr(match value {
-        "builtin" => "服务端内置",
-        "process" => "独立进程",
+        "native" => "原生执行",
+        "sandbox" => "沙箱执行",
         _ => "未知",
     })
 }

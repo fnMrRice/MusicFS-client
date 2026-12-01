@@ -21,6 +21,8 @@ fn builds_and_validates_plugin_owned_fields() {
     fields[1]["max"] = json!(10);
     fields[1]["step"] = json!(2);
     fields[2]["options"] = json!([{"value":"direct","label":"Direct"}]);
+    fields.push(json!({"key":"formats","label":"Formats","type":"multiselect","defaultValue":["mp3","mp3","flac"],"options":[{"value":"mp3","label":"MP3"},{"value":"flac","label":"FLAC"}]}));
+    fields.push(json!({"key":"deployment","label":"Deployment","type":"text","defaultValue":"local","readOnly":true}));
     let data: Settings = serde_json::from_value(json!({
         "pluginId":"example", "revision":7, "values":{"proxy":"适配"},
         "schema":{"title":"Test","revision":"v1","actions":[],"fields":fields}
@@ -28,7 +30,11 @@ fn builds_and_validates_plugin_owned_fields() {
     .unwrap();
     let draft = data.draft();
     assert_eq!(data.schema.values(&draft).unwrap()["quality"], json!(4));
+    let submitted = data.schema.values(&draft).unwrap();
+    assert_eq!(submitted["formats"], json!(["mp3", "flac"]));
+    assert!(!submitted.contains_key("deployment"));
     for (key, raw) in [
+        ("formats", r#"["unknown"]"#),
         ("proxy", "   "),
         ("proxy", "😁😁😁"),
         ("quality", "7"),

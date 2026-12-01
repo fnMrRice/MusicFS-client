@@ -46,6 +46,8 @@ pub(super) struct Field {
     text: FieldText,
     default_value: Value,
     #[serde(default)]
+    pub read_only: bool,
+    #[serde(default)]
     required: bool,
     min: Option<f64>,
     max: Option<f64>,
@@ -111,6 +113,7 @@ impl Settings {
                     Value::String(s) => s.to_owned(),
                     Value::Number(n) => n.to_string(),
                     Value::Bool(v) => v.to_string(),
+                    Value::Array(_) => value.to_string(),
                     _ => String::new(),
                 };
                 (f.key.clone(), value)
@@ -123,6 +126,7 @@ impl Schema {
     pub fn values(&self, draft: &Draft) -> Option<Values> {
         self.fields
             .iter()
+            .filter(|f| !f.read_only)
             .map(|f| Some((f.key.clone(), f.value(draft.get(&f.key)?)?)))
             .collect()
     }
@@ -130,8 +134,16 @@ impl Schema {
 
 impl Field {
     pub fn show(&self, ui: &mut egui::Ui, draft: &mut Draft) {
+        if self.read_only {
+            ui.disable();
+        }
         let value = draft.entry(self.key.clone()).or_default();
-        let label = egui::RichText::new(self.text.label()).font(style::bold(ui, 14.));
+        let label = if self.read_only {
+            tr("{0}（只读）").replace("{0}", self.text.label())
+        } else {
+            self.text.label().to_owned()
+        };
+        let label = egui::RichText::new(label).font(style::bold(ui, 14.));
         ui.spacing_mut().item_spacing.y = 5.;
         if self.kind == "checkbox" {
             style::checkbox_style(ui);
@@ -162,6 +174,19 @@ impl Field {
                             .background_color(fill),
                     );
                     response.labelled_by(description.id);
+                }
+                "multiselect" => {
+                    let mut selected: Vec<String> = serde_json::from_str(value).unwrap_or_default();
+                    for option in &self.options {
+                        let mut checked = selected.contains(&option.value);
+                        if style::checkbox(ui, &mut checked, option.text.label()).changed() {
+                            selected.retain(|v| v != &option.value);
+                            if checked {
+                                selected.push(option.value.clone());
+                            }
+                            *value = serde_json::json!(selected).to_string();
+                        }
+                    }
                 }
                 "select" => {
                     let selected = self
@@ -208,6 +233,19 @@ impl Field {
             }
             "select" if self.options.iter().any(|o| o.value == raw) => {
                 Some(Value::String(raw.into()))
+            }
+            "multiselect" => {
+                let items: Vec<String> = serde_json::from_str(raw).ok()?;
+                let mut choices = Vec::new();
+                for item in items {
+                    if !self.options.iter().any(|o| o.value == item) {
+                        return None;
+                    }
+                    if !choices.contains(&item) {
+                        choices.push(item);
+                    }
+                }
+                Some(serde_json::json!(choices))
             }
             "number" => {
                 let number: f64 = raw.trim().parse().ok()?;

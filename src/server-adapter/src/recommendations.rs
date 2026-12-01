@@ -1,5 +1,5 @@
 use super::{check_id, decode, online_track::online_id, Result, ServerSession, TrackInfo};
-use crate::online_playlists::{Directory, Plugin};
+use crate::online_playlists::{Directory, PluginIdentity};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 
@@ -30,7 +30,7 @@ pub struct Source {
     #[serde(rename(deserialize = "name"))]
     display_name: Option<String>,
     #[serde(skip)]
-    plugin: Option<Plugin>,
+    plugin: Option<PluginIdentity>,
     #[serde(skip_serializing)]
     pub account_id: Option<String>,
     #[serde(skip)]
@@ -54,23 +54,16 @@ impl Source {
         let Some(plugin) = &self.plugin else {
             return self.display_name.clone();
         };
-        let localized = languages
-            .iter()
-            .find_map(|tag| plugin.localized_names.get(*tag))
-            .unwrap_or(&plugin.name);
+        let localized = plugin.label(languages);
         let account = self.display_name.as_deref().filter(|name| {
             self.account_id.as_deref().is_some_and(|id| !id.is_empty())
                 && !name.is_empty()
                 && *name != self.instance_id
-                && *name != plugin.name
-                && !plugin
-                    .localized_names
-                    .values()
-                    .any(|translation| translation == name)
+                && !plugin.name.values().any(|translation| translation == name)
         });
         Some(match account {
             Some(name) => format!("{localized} · {name}"),
-            None => localized.clone(),
+            None => localized.to_owned(),
         })
     }
 }

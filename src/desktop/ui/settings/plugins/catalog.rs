@@ -75,9 +75,12 @@ pub(super) struct Count {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Builtin {
     pub configured: bool,
     pub capabilities: Option<Vec<String>>,
+    #[serde(default)]
+    pub location_ids: Vec<String>,
 }
 
 #[derive(Deserialize)]

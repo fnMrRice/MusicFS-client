@@ -38,6 +38,7 @@ impl Browser {
         roots: &[Root],
         selected: &mut Vec<(String, String, String)>,
         cd_draft: bool,
+        resource_locations: bool,
     ) {
         if self.page.poll() {
             let page = self.page.value.take().unwrap();
@@ -72,7 +73,7 @@ impl Browser {
                 self.path
                     .last()
                     .map(String::as_str)
-                    .unwrap_or_else(|| tr("允许访问的目录")),
+                    .unwrap_or_else(|| tr(if resource_locations { "资源位置" } else { "允许访问的目录" })),
             );
         });
         if self.page.status(ui) {
@@ -126,6 +127,8 @@ impl Browser {
                 {
                     ui.weak(tr(if cd_draft && self.path.is_empty() {
                         "请先在服务端为此抓轨来源授权可访问的目录。"
+                    } else if resource_locations && self.path.is_empty() {
+                        "暂无资源位置，请在服务端配置 resourceLocations。"
                     } else {
                         "此目录没有可浏览的子目录。"
                     }));

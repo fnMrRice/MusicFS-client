@@ -66,7 +66,7 @@ impl CdRootSetup {
                 }
             }
             if let Some(editor) = &mut self.editor {
-                return match editor.show(ui, svc, &instance.instance_id) {
+                return match editor.show(ui, svc, &instance.instance_id, false) {
                     Some(Event::Close | Event::Saved(_)) => true,
                     Some(Event::Reload) => {
                         self.editor = None;

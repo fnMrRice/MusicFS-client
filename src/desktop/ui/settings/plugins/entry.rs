@@ -65,12 +65,18 @@ pub(super) fn show(
         );
         row(ui, tr("插件 ID"), &plugin.plugin_id);
         if purposes.contains("resource-acquisition") {
-            if let Some(protocols) = plugin
-                .builtin
-                .as_ref()
-                .and_then(|v| v.capabilities.as_ref())
-            {
-                row(ui, tr("支持的协议"), protocols.join(" · "));
+            if let Some(reader) = &plugin.builtin {
+                if let Some(protocols) = &reader.capabilities {
+                    row(ui, tr("支持的协议"), protocols.join(" · "));
+                }
+                ui.label(tr("资源位置"));
+                if reader.location_ids.is_empty() {
+                    ui.weak(tr("尚未配置资源位置"));
+                }
+                for id in &reader.location_ids {
+                    ui.monospace(format!("resource://{id}"));
+                }
+                ui.weak(tr("在服务端的 resourceLocations 中配置此插件可读取的位置。"));
             }
         }
         if purposes.contains("scraper") {
@@ -128,6 +134,7 @@ pub(super) fn show(
                 }
                 if instance.runtime_state == "pending_configuration" {
                     ui.weak(tr(match plugin.plugin_id.as_str() {
+                        "musicfs.plugin.source.localfiles" => "请从资源获取插件提供的位置中选择音乐目录。",
                         _ if directory_source => "请从允许访问的目录中选择音乐目录。",
                         "musicfs.plugin.decoder.ffmpeg" => {
                             "请在服务端配置可用的 FFmpeg 和 ffprobe 路径。"
@@ -191,15 +198,13 @@ fn row(ui: &mut egui::Ui, label: &str, value: impl Into<String>) {
 fn infrastructure(ui: &mut egui::Ui, plugin: &Plugin) -> bool {
     if let Some(v) = &plugin.builtin {
         row(ui, tr("运行方式"), tr("服务端内置"));
-        row(
-            ui,
-            tr("业务配置"),
-            tr(if v.configured {
-                "已配置"
-            } else {
-                "未配置"
-            }),
-        );
+        if !plugin.purposes().contains("resource-acquisition") {
+            row(
+                ui,
+                tr("业务配置"),
+                tr(if v.configured { "已配置" } else { "未配置" }),
+            );
+        }
     }
     if let Some(v) = &plugin.storage {
         ui.weak(tr(

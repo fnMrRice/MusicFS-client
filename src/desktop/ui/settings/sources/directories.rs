@@ -121,7 +121,7 @@ impl Editor {
         editor.cd_draft_enabled = Some(enabled);
         editor
     }
-    pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, instance: &str) -> Option<Event> {
+    pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, instance: &str, resource_locations: bool) -> Option<Event> {
         if self.save.poll() {
             return self.save.value.take().map(Event::Saved);
         }
@@ -141,8 +141,9 @@ impl Editor {
                         if self.cd_draft_enabled == Some(false) {
                             ui.label(tr("此抓轨来源已禁用。可先设置目录，启用来源后再导入专辑。"));
                         }
-                        ui.weak(tr("只能选择服务端允许访问的目录或其子目录。这里显示的是服务端的文件夹。"));
-                        self.browser.show(ui,svc,instance,&self.config.roots,&mut self.selected, self.cd_draft_enabled.is_some());
+                        ui.weak(tr(if resource_locations { "请从资源获取插件提供的位置中选择音乐目录。" }
+                            else { "只能选择服务端允许访问的目录或其子目录。这里显示的是服务端的文件夹。" }));
+                        self.browser.show(ui,svc,instance,&self.config.roots,&mut self.selected, self.cd_draft_enabled.is_some(), resource_locations);
                     },
                     Action::Edit(_)=>{ui.label(tr("目录名称")); ui.text_edit_singleline(&mut self.name);},
                     Action::Remove(_)=>{ui.label(format!("{} · {}",tr("删除本地目录"),self.name));ui.weak(tr("仅移除此音乐导入目录，磁盘文件和已有曲库记录会保留，允许访问的目录不受影响。"));}

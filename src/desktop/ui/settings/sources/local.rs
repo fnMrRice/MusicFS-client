@@ -27,7 +27,7 @@ impl Local {
         provider: Option<&Value>,
         open: bool,
         refresh: bool,
-        scan_after_save: bool,
+        plugin_id: &str,
     ) {
         let id = text(instance, "instanceId");
         if open {
@@ -132,14 +132,14 @@ impl Local {
         if let Some(a) = action {
             if self.editor.is_none() {
                 let mut editor = Editor::new(config.clone(), a);
-                editor.scan_after_save = scan_after_save;
+                editor.scan_after_save = plugin_id != super::CD_ALBUM_PLUGIN;
                 self.editor = Some(editor);
             }
         }
         if let Some(event) = self
             .editor
             .as_mut()
-            .and_then(|editor| editor.show(ui, svc, id))
+            .and_then(|editor| editor.show(ui, svc, id, plugin_id == "musicfs.plugin.source.localfiles"))
         {
             self.editor = None;
             match event {

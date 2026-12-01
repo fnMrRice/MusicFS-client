@@ -116,7 +116,7 @@ impl Sources {
                         provider,
                         open,
                         refresh,
-                        text(plugin, "pluginId") != CD_ALBUM_PLUGIN,
+                        text(plugin, "pluginId"),
                     );
                     ui.separator();
                 });

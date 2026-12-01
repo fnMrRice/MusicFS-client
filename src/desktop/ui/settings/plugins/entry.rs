@@ -29,6 +29,19 @@ pub(super) fn show(
             if style::selectable(ui, *expanded, format!("{arrow}  {}", plugin.name())).clicked() {
                 *expanded = !*expanded;
             }
+            if let Some(storage) = &plugin.storage {
+                ui.label(tr(if storage.selected {
+                    "当前使用"
+                } else {
+                    "已启用，未选用"
+                }));
+                if storage.configuration_error.as_deref() == Some("INVALID_CONFIGURATION") {
+                    ui.colored_label(
+                        ui.visuals().error_fg_color,
+                        tr("数据库配置无效，请检查插件配置文件"),
+                    );
+                }
+            }
             if let Some(count) = plugin
                 .display_count
                 .as_ref()
@@ -234,7 +247,9 @@ fn infrastructure(ui: &mut egui::Ui, plugin: &Plugin) -> bool {
             "数据库为服务端必需组件，不能停用。后端由服务端启动配置选择，修改后需重启服务端。",
         ));
         row(ui, tr("数据库后端"), &v.backend);
-        row(ui, tr("健康状态"), tr(state(&v.runtime_state)));
+        if v.selected {
+            row(ui, tr("健康状态"), tr(state(&v.runtime_state)));
+        }
     }
     plugin.builtin.is_some() || plugin.storage.is_some()
 }

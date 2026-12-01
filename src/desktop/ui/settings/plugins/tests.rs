@@ -5,6 +5,46 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 #[test]
+fn database_entries_show_selection_and_only_the_selected_backend_has_health() {
+    for (selected, state, summary, invalid) in [
+        (true, "ready", "当前使用", false),
+        (true, "unavailable", "当前使用", true),
+        (false, "idle", "已启用，未选用", false),
+        (false, "idle", "已启用，未选用", true),
+    ] {
+        let mut storage = json!({"backend":"example", "selected":selected, "runtimeState":state});
+        if invalid {
+            storage["configurationError"] = json!("INVALID_CONFIGURATION");
+        }
+        let plugin = serde_json::from_value(json!({
+            "pluginId":"test.database", "version":"1", "instances":[],
+            "supportsMultipleInstances":false, "configuredEnabled":true,
+            "stateMutable":false, "required":true,
+            "storage":storage
+        }))
+        .unwrap();
+        for initially_expanded in [false, true] {
+            let mut expanded = initially_expanded;
+            let output = egui::Context::default().run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    entry::show(ui, &plugin, None, &mut expanded, true);
+                });
+            });
+            let has_text = |label| {
+                output.shapes.iter().any(
+                    |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == tr(label)),
+                )
+            };
+            assert!(has_text(summary));
+            assert_eq!(has_text("健康状态"), selected && expanded);
+            assert_eq!(has_text("可用"), state == "ready" && expanded);
+            assert_eq!(has_text("数据库配置无效，请检查插件配置文件"), invalid);
+            assert!(!has_text("插件开关"));
+        }
+    }
+}
+
+#[test]
 fn builds_and_validates_plugin_owned_fields() {
     let mut fields = vec![];
     for (key, kind, default) in [

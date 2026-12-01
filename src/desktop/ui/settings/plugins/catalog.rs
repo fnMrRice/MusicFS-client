@@ -89,7 +89,9 @@ pub(super) struct Builtin {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Storage {
     pub backend: String,
+    pub selected: bool,
     pub runtime_state: String,
+    pub configuration_error: Option<String>,
 }
 
 #[derive(Deserialize, Default)]

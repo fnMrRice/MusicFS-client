@@ -1,5 +1,6 @@
 pub mod activity;
 mod catalog;
+pub use catalog::category_info;
 pub mod cd_album;
 mod cd_scraping;
 mod control;

@@ -119,8 +119,8 @@ pub(crate) fn online_tracks(
             }
             let names = track.map_or(&[][..], |t| t.artists.as_slice());
             let albums = track.map_or(&[][..], |t| t.album.as_slice());
-            let artist_link = credit(ui, artist, &[], names, CategoryTab::Artist);
-            let album_link = credit(ui, album, &[], albums, CategoryTab::Album);
+            let (artist_link, _) = credit(ui, artist, &[], names, CategoryTab::Artist);
+            let (album_link, _) = credit(ui, album, &[], albums, CategoryTab::Album);
             if let Some(link) = artist_link.or(album_link) {
                 action = Some(OnlineRowAction::Credit(link));
             }

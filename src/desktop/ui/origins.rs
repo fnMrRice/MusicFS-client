@@ -160,8 +160,7 @@ impl SignedUi {
                 self.browse.open_work(kind, &o.id);
             }
             OriginKind::Artist | OriginKind::Album | OriginKind::Folder | OriginKind::Library => {
-                self.navigate(Screen::Library);
-                self.catalog.restore_origin(o);
+                self.visit_library(|catalog| catalog.restore_origin(o));
             }
             OriginKind::Queue => self.player.open_queue(),
             OriginKind::Playlist => {}

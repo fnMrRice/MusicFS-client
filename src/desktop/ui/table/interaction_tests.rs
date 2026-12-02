@@ -40,6 +40,7 @@ fn favorited_heart_uses_the_theme_color_without_a_permanent_tile() {
 struct Clicks {
     play: bool,
     artist: Option<String>,
+    artist_info: bool,
     disclosure: bool,
 }
 
@@ -71,7 +72,7 @@ fn frame(ctx: &Context, events: Vec<Event>, enabled: bool) -> (TreeUpdate, Click
                 "Expand sources",
             )
             .clicked();
-            let credit_event = credit(
+            let (credit_event, _) = credit(
                 ui,
                 rect(90.),
                 &[TrackCredit {
@@ -83,6 +84,7 @@ fn frame(ctx: &Context, events: Vec<Event>, enabled: bool) -> (TreeUpdate, Click
             );
             if let Some(link) = credit_event {
                 assert!(link.tab == CategoryTab::Artist);
+                clicks.artist_info = link.show_info;
                 clicks.artist = Some(link.id);
             }
         });
@@ -116,11 +118,59 @@ fn keyboard_accessible_row_controls_dispatch_only_their_own_action() {
         );
         assert_eq!(clicked.play, label == "Play Track");
         assert_eq!(clicked.disclosure, label == "Expand sources");
+        assert!(!clicked.artist_info);
         assert_eq!(
             clicked.artist.as_deref(),
             (label == "Artist").then_some("artist-42")
         );
     }
+}
+
+#[test]
+fn right_clicking_an_artist_credit_opens_information_for_that_credit() {
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    let (tree, _) = frame(&ctx, vec![], true);
+    let bounds = tree
+        .nodes
+        .iter()
+        .find_map(|(_, n)| {
+            (n.role() == Role::Link && n.label() == Some("Artist"))
+                .then(|| n.bounds())
+                .flatten()
+        })
+        .unwrap();
+    let pos = egui::pos2(
+        ((bounds.x0 + bounds.x1) * 0.5) as f32,
+        ((bounds.y0 + bounds.y1) * 0.5) as f32,
+    );
+    let right = |pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    frame(&ctx, vec![Event::PointerMoved(pos), right(true)], true);
+    let (_, clicked) = frame(&ctx, vec![right(false)], true);
+    assert!(clicked.artist.is_none());
+    let (menu, _) = frame(&ctx, vec![], true);
+    let (id, _) = menu
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some(tr("歌手信息")))
+        .unwrap();
+    let (_, selected) = frame(
+        &ctx,
+        vec![Event::AccessKitActionRequest(ActionRequest {
+            target: *id,
+            action: Action::Click,
+            data: None,
+        })],
+        true,
+    );
+    assert_eq!(selected.artist.as_deref(), Some("artist-42"));
+    assert!(selected.artist_info);
+    assert!(!selected.play && !selected.disclosure);
 }
 
 #[test]

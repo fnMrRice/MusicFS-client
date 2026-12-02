@@ -180,7 +180,7 @@ impl<T: Send + 'static> Pages<T> {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum CategoryTab {
     #[default]
     All,
@@ -194,6 +194,7 @@ pub struct CreditLink {
     pub tab: CategoryTab,
     pub id: String,
     pub name: String,
+    pub show_info: bool,
 }
 
 impl CategoryTab {
@@ -216,7 +217,7 @@ impl CategoryTab {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum TrackQuery {
     Library(String),
     AvailableSources {

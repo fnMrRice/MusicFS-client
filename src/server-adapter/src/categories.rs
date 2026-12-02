@@ -1,7 +1,7 @@
 use super::{Page, Result, ServerSession, Track, WirePage};
 use serde::{Deserialize, Serialize};
 
-fn local_album_cover(path: Option<String>) -> Option<String> {
+pub(super) fn local_album_cover(path: Option<String>) -> Option<String> {
     path.filter(|p| p.starts_with("/api/v1/") && crate::covers::cover_endpoint(p).is_ok())
 }
 

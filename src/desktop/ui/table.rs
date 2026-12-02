@@ -110,7 +110,7 @@ pub fn tracks(
         .then(|| data.playlist.tools.sort_state());
     let mut sort_column = None;
     let dark = ui.visuals().dark_mode;
-    let mut scroll = egui::ScrollArea::vertical().id_salt("track-data");
+    let mut scroll = egui::ScrollArea::vertical().id_salt(("track-data", &query));
     if sort.is_some() && data.playlist.take_scroll_reset() {
         scroll = scroll.vertical_scroll_offset(0.);
     }

@@ -2,6 +2,9 @@ use super::{data::Services, style, SignedUi};
 use crate::i18n::tr;
 use eframe::egui::{self, Vec2};
 
+mod history;
+pub(super) use history::HistoryEntry;
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourcePlaylist {
     pub instance: String,

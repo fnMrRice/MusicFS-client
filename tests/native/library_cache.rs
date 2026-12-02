@@ -10,6 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "category_navigation.rs"]
+mod category_navigation;
+
 struct Library<'a> {
     ui: SignedUi,
     ctx: egui::Context,

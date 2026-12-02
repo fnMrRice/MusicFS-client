@@ -1,5 +1,5 @@
-use super::{style, Artwork, Category, Services, Task};
-use crate::{browse::resource::Resource, i18n::tr};
+use super::{style, Artwork, Services, Task};
+use crate::i18n::tr;
 use eframe::egui;
 
 #[cfg(test)]
@@ -8,18 +8,11 @@ mod tests;
 
 #[derive(Default)]
 pub(super) struct AlbumCover {
-    album: String,
-    metadata: Resource<Option<String>>,
     updating: Option<(String, Task<()>)>,
     outcome: Option<(String, Result<(), String>)>,
 }
 
 impl AlbumCover {
-    pub(super) fn leave(&mut self) {
-        self.album.clear();
-        self.metadata = Default::default();
-    }
-
     pub(super) fn poll(&mut self, artwork: &mut Artwork) {
         let Some((path, task)) = self.updating.as_mut() else {
             return;
@@ -36,36 +29,11 @@ impl AlbumCover {
         &mut self,
         ui: &mut egui::Ui,
         svc: Services<'_>,
-        artwork: &mut Artwork,
         id: &str,
-        known: Option<&Category>,
+        path: Option<&str>,
     ) {
-        if id.is_empty() {
-            return;
-        }
-        if self.album != id {
-            self.album = id.to_owned();
-            self.metadata = Default::default();
-        }
-        self.metadata.poll();
-        // 从曲目署名直接进入时，只为当前专辑读取一次封面资料。
-        if known.is_none()
-            && (!self.metadata.started || self.metadata.status(ui, tr("正在读取专辑封面")))
-        {
-            let server = svc.server.clone();
-            let album = id.to_owned();
-            self.metadata.start(ui.ctx(), svc.runtime, async move {
-                server.album_cover_path(&album).await
-            });
-        }
-        let path = match known {
-            Some(item) => item.cover_path.as_deref(),
-            None => self.metadata.value.as_ref().and_then(|p| p.as_deref()),
-        };
         let Some(path) = path else { return };
-        let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(40.), egui::Sense::hover());
-        artwork.paint(ui, rect, svc, Some(path));
-        if !path.starts_with("/api/v1/library/albums/") {
+        if id.is_empty() || !path.starts_with("/api/v1/library/albums/") {
             return;
         }
         if style::add_button(

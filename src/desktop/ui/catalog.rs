@@ -1,13 +1,15 @@
 mod album_cover;
 mod cache;
+mod category_info;
 mod collection;
+mod location;
 mod new_track;
 mod queue;
 mod search;
 mod toolbar;
 use crate::i18n::tr;
 pub(crate) use collection::category_cards as card_grid;
-pub(super) use search::SearchAction;
+pub(super) use location::LibraryLocation;
 #[path = "providers.rs"]
 pub(super) mod providers;
 #[path = "versions.rs"]
@@ -19,6 +21,13 @@ use crate::task::Task;
 use eframe::egui::{self, RichText};
 use musicfs_player_core::Track as QueueTrack;
 use musicfs_server_adapter::{Category, Track};
+
+pub(super) enum CatalogAction {
+    Stay,
+    Tracks(TrackQuery),
+    OpenCategory(super::CreditLink),
+    Back,
+}
 
 #[cfg(test)]
 #[path = "../../../tests/native/catalog_search.rs"]
@@ -34,6 +43,7 @@ pub struct Catalog {
     pub(super) origin_navigation: Option<musicfs_player_core::PlaybackOrigin>,
     pub artwork: Artwork,
     album_cover: album_cover::AlbumCover,
+    info: category_info::CategoryInfo,
     pub tabs: CategoryTab,
     album_list: bool,
     unscraped_only: bool,
@@ -89,7 +99,7 @@ impl Catalog {
         self.list_draft.clear();
         self.list_query.clear();
         self.category = None;
-        self.album_cover.leave();
+        self.leave_category_info();
     }
     pub fn open_credit(&mut self, tab: CategoryTab, id: String, name: String) {
         self.select_tab(tab);
@@ -101,6 +111,19 @@ impl Catalog {
             self.category = Some((id, name));
         }
         self.select_categories();
+    }
+
+    pub(super) fn open_category(&mut self, link: super::CreditLink) {
+        // 分类列表中的空 ID 表示“未知”分组，曲目署名中的空 ID 则只能按名称搜索。
+        if self.tabs != link.tab || self.category.is_some() {
+            self.select_tab(link.tab);
+        }
+        self.list_draft.clear();
+        self.list_query.clear();
+        self.category = Some((link.id, link.name));
+        if link.show_info {
+            self.expand_category_info();
+        }
     }
 
     pub(super) fn restore_origin(&mut self, o: &musicfs_player_core::PlaybackOrigin) {
@@ -127,7 +150,7 @@ impl Catalog {
         self.list_query = self.list_draft.clone();
         self.select_categories();
     }
-    pub fn library(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<TrackQuery> {
+    pub(super) fn library(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> CatalogAction {
         let revision = svc.activity.revisions().capabilities;
         if self
             .source_revision
@@ -142,46 +165,28 @@ impl Catalog {
         self.category_tabs(ui);
         self.providers.sync(ui, svc);
         if self.tabs == CategoryTab::All {
-            return Some(TrackQuery::AvailableSources {
+            return CatalogAction::Tracks(TrackQuery::AvailableSources {
                 query: self.list_query.clone(),
             });
         }
         self.providers.status(ui);
         if self.tabs == CategoryTab::Folder {
             self.folders.show(ui, svc, &self.providers);
-            return None;
+            return CatalogAction::Stay;
         }
-        let kind = self.tabs.kind()?;
+        let Some(kind) = self.tabs.kind() else {
+            return CatalogAction::Stay;
+        };
         if let Some((id, name)) = self.category.clone() {
-            let mut back = false;
-            ui.horizontal(|ui| {
-                back = style::link(ui, tr("返回分类")).clicked();
-                ui.weak("/");
-                ui.strong(if name.is_empty() {
-                    tr("未知{0}").replace("{0}", self.tabs.label())
-                } else {
-                    name
-                });
-                if self.tabs == CategoryTab::Album {
-                    let known = self.categories.items.iter().find(|album| album.id == id);
-                    self.album_cover
-                        .show(ui, svc, &mut self.artwork, &id, known);
-                }
-            });
+            let back = self.category_header(ui, svc, &id, &name);
             if back {
-                self.list_draft.clear();
-                self.list_query.clear();
-                self.category = None;
-                self.album_cover.leave();
-                self.leave_tracks();
-                self.categories.resume(cache::MAX_AGE);
-            } else {
-                return Some(TrackQuery::Category {
-                    tab: self.tabs,
-                    id,
-                    query: self.list_query.clone(),
-                });
+                return CatalogAction::Back;
             }
+            return CatalogAction::Tracks(TrackQuery::Category {
+                tab: self.tabs,
+                id,
+                query: self.list_query.clone(),
+            });
         }
         let refresh = ui
             .horizontal_wrapped(|ui| {
@@ -223,22 +228,29 @@ impl Catalog {
         {
             ui.weak(tr("音乐库中暂无{0}。").replace("{0}", self.tabs.label()));
         }
-        egui::ScrollArea::vertical()
-            .id_salt("category-list")
+        let selected = egui::ScrollArea::vertical()
+            .id_salt((
+                "category-list",
+                self.tabs,
+                &self.list_query,
+                self.unscraped_only,
+                self.album_list,
+            ))
             .show(ui, |ui| {
-                if let Some((id, name)) = self.collection(ui, svc) {
-                    self.list_draft.clear();
-                    self.list_query.clear();
-                    self.category = Some((id, name));
-                    ui.ctx().request_repaint();
-                }
-                if self.category.is_none()
+                let selected = self.collection(ui, svc);
+                if selected.is_none()
                     && self.categories.can_load_more()
                     && super::page_end_visible(ui)
                 {
                     load = true;
                 }
-            });
+                selected
+            })
+            .inner;
+        if let Some(link) = selected {
+            ui.ctx().request_repaint();
+            return CatalogAction::OpenCategory(link);
+        }
         if load {
             let server = svc.server.clone();
             let cursor = self.categories.request_cursor();
@@ -250,7 +262,7 @@ impl Catalog {
                     .await
             });
         }
-        None
+        CatalogAction::Stay
     }
 
     pub fn sync(&mut self, ui: &egui::Ui, svc: Services<'_>, query: &TrackQuery) {

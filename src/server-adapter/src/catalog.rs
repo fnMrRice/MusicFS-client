@@ -7,6 +7,8 @@ use super::{check_id, decode, Result, ServerSession};
 
 #[path = "categories.rs"]
 mod categories;
+#[path = "category_info.rs"]
+pub mod category_info;
 pub use categories::{Category, CategoryKind};
 
 use super::track::MusicTrack;

@@ -6,12 +6,6 @@ use egui::{Align, Button, FontId, Frame, Layout, Margin, Sense, Stroke, TextEdit
 #[path = "../../../../tests/native/library_search_input.rs"]
 mod input_tests;
 
-pub(crate) enum SearchAction {
-    Stay,
-    Tracks(TrackQuery),
-    OpenCategory,
-}
-
 #[derive(Default)]
 pub(super) struct LibrarySearch {
     draft: String,
@@ -205,7 +199,11 @@ impl Catalog {
         self.search.submit();
         self.reset_tracks();
     }
-    pub fn search_page(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> SearchAction {
+    pub(in crate::ui) fn search_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        svc: Services<'_>,
+    ) -> CatalogAction {
         if self.search.form(ui, &mut self.focus_search) {
             self.reset_tracks();
         }
@@ -213,7 +211,7 @@ impl Catalog {
             if self.search.recent(ui) {
                 self.reset_tracks();
             } else {
-                return SearchAction::Stay;
+                return CatalogAction::Stay;
             }
         }
         if self.search.tabs(ui) {
@@ -223,7 +221,7 @@ impl Catalog {
             let query = TrackQuery::Library(self.search.query.clone());
             self.sync(ui, svc, &query);
             if !self.tracks.items.is_empty() {
-                return SearchAction::Tracks(query);
+                return CatalogAction::Tracks(query);
             }
             if self.tracks.busy() {
                 loading(ui);
@@ -241,7 +239,7 @@ impl Catalog {
                     tr("试试其他关键词，或切换搜索类型。"),
                 );
             }
-            return SearchAction::Stay;
+            return CatalogAction::Stay;
         };
         let search = &mut self.search;
         search.results.poll();
@@ -283,13 +281,7 @@ impl Catalog {
                 server.categories(kind, None, &q, cursor.as_deref()).await
             });
         }
-        if let Some((id, name)) = selected {
-            let tab = search.section;
-            self.open_credit(tab, id, name);
-            SearchAction::OpenCategory
-        } else {
-            SearchAction::Stay
-        }
+        selected.map_or(CatalogAction::Stay, CatalogAction::OpenCategory)
     }
 }
 

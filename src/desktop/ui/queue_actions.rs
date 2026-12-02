@@ -13,6 +13,7 @@ impl SignedUi {
                 tab: CategoryTab::Artist,
                 id,
                 name,
+                show_info: false,
             }),
             RowAction::Next(track) => {
                 if let Err(e) = svc.player.play_next(track) {

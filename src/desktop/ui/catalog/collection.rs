@@ -1,6 +1,10 @@
 use super::*;
+use crate::ui::{credit_menu, CreditLink};
 use egui::{Align2, Color32, FontId, Rect, Sense};
 
+#[cfg(test)]
+#[path = "../../../../tests/native/category_menu.rs"]
+mod menu_tests;
 #[cfg(test)]
 #[path = "../../../../tests/native/category_viewport.rs"]
 mod viewport_tests;
@@ -38,7 +42,7 @@ impl Catalog {
         &mut self,
         ui: &mut egui::Ui,
         svc: Services<'_>,
-    ) -> Option<(String, String)> {
+    ) -> Option<CreditLink> {
         Self::category_collection(
             ui,
             svc,
@@ -56,7 +60,7 @@ impl Catalog {
         tab: CategoryTab,
         list_view: bool,
         artwork: &mut Artwork,
-    ) -> Option<(String, String)> {
+    ) -> Option<CreditLink> {
         let albums = tab == CategoryTab::Album;
         let list = albums && list_view;
         let album_cards = albums && !list;
@@ -107,7 +111,16 @@ impl Catalog {
                     egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name)
                 });
                 if response.clicked() {
-                    selected = Some((item.id.clone(), item.name.clone()));
+                    selected = Some(credit_menu::link(tab, &item.id, &item.name, false));
+                }
+                if matches!(tab, CategoryTab::Album | CategoryTab::Artist) {
+                    if let Some(link) =
+                        credit_menu::context(ui, &response, (&item.id, &item.name), |ui| {
+                            credit_menu::actions(ui, tab, &item.id, &item.name, tr("查看曲目"))
+                        })
+                    {
+                        selected = Some(link);
+                    }
                 }
                 if !ui.is_rect_visible(r) {
                     return;

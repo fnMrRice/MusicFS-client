@@ -4,6 +4,7 @@ mod album_merge;
 mod artwork;
 mod catalog;
 mod cover_file;
+mod credit_menu;
 mod data;
 mod favorites;
 mod folders;
@@ -250,23 +251,6 @@ impl SignedUi {
             server.playlists(cursor.as_deref()).await
         });
     }
-    fn navigate(&mut self, screen: Screen) {
-        if self.screen != screen {
-            self.shell.history.push(self.screen.clone());
-        }
-        self.set_screen(screen);
-    }
-    fn back(&mut self, wide: bool) {
-        if self.screen == Screen::Playlists && self.playlists.back() {
-            return;
-        }
-        if let Some(screen) = self.shell.history.pop() {
-            self.set_screen(screen);
-        } else {
-            self.shell.navigation = Some(!self.shell.navigation.unwrap_or(wide));
-            self.works_closed = false;
-        }
-    }
     fn set_screen(&mut self, screen: Screen) {
         if self.screen != screen {
             self.ignored_tracks = Pages::default();
@@ -343,7 +327,10 @@ impl SignedUi {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::K)) {
             self.navigate(Screen::Search);
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)) {
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)
+                || i.pointer.button_clicked(egui::PointerButton::Extra1)
+        }) {
             self.back(ctx.screen_rect().width() > 850.);
         }
         let bar_change = self.player.show(

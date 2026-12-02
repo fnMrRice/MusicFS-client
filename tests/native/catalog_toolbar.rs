@@ -23,7 +23,7 @@ fn frame(
     };
     ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            if let Some(query) = catalog.library(ui, svc) {
+            if let CatalogAction::Tracks(query) = catalog.library(ui, svc) {
                 catalog.table_toolbar(ui, svc, &mut Actions::default(), &query, &[]);
             }
         });

@@ -94,7 +94,11 @@ fn album_gallery_uses_local_artwork_and_only_refetches_after_manual_update() {
                         &mut cache,
                     );
                 } else {
-                    detail.show(ui, svc, &mut cache, "record", Some(&page.items[0]));
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(40.), egui::Sense::hover());
+                    let path = page.items[0].cover_path.as_deref();
+                    cache.paint(ui, rect, svc, path);
+                    detail.show(ui, svc, "record", path);
                 }
             });
         })
@@ -161,7 +165,7 @@ fn reopening_an_album_credit_displays_the_new_local_cover() {
             (
                 "200 OK",
                 "application/json",
-                json!({"coverPath":path}).to_string().into_bytes(),
+                json!({"albumId":"record","name":"The Album","originalName":"The Album","coverPath":path,"sourceLinks":[]}).to_string().into_bytes(),
             )
         }
         REMOTE => ("200 OK", "image/png", cover_png(43)),

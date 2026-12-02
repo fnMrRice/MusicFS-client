@@ -240,7 +240,9 @@ fn library_toolbar_fits_the_viewport_and_saves_bulk_references() {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(30, 0)))
                     .show(ctx, |ui| {
-                        let q = catalog.library(ui, svc).unwrap();
+                        let CatalogAction::Tracks(q) = catalog.library(ui, svc) else {
+                            panic!("Expected a track list");
+                        };
                         assert!(
                             matches!(&q, TrackQuery::AvailableSources { query } if query.is_empty())
                         );

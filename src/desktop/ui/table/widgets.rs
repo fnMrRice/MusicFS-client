@@ -1,5 +1,6 @@
 use super::*;
 use crate::icons;
+use crate::ui::{credit_menu, CreditLink};
 use egui::{pos2, vec2, Align, Color32, Layout, Rect, Response, RichText, Sense, UiBuilder, Vec2};
 use musicfs_player_core::Status;
 use musicfs_server_adapter::TrackCredit;
@@ -108,27 +109,15 @@ pub(super) fn credit(
     credits: &[TrackCredit],
     names: &[String],
     tab: CategoryTab,
-) -> Option<crate::ui::CreditLink> {
+) -> (Option<CreditLink>, bool) {
     if rect.width() < 1. {
-        return None;
+        return (None, false);
     }
-    let fallback: Vec<_>;
-    let credits = if credits.is_empty() {
-        fallback = names
-            .iter()
-            .filter(|name| !name.trim().is_empty())
-            .map(|name| TrackCredit {
-                id: String::new(),
-                name: name.clone(),
-            })
-            .collect();
-        &fallback[..]
-    } else {
-        credits
-    };
+    let entries = credit_entries(credits, names);
+    let credits = entries.as_ref();
     if credits.is_empty() {
         label(ui, rect, tab.label(), "—", ui.visuals().text_color(), 13.);
-        return None;
+        return (None, false);
     }
     let mut child = contents(ui, rect.shrink2(vec2(8., 0.)), tab.label());
     let full = credits
@@ -143,6 +132,7 @@ pub(super) fn credit(
         .size()
         .x;
     let mut chosen = None;
+    let mut secondary = false;
     if credits.len() > 1 && natural > child.available_width() {
         let button = style::add_button(
             &mut child,
@@ -156,6 +146,10 @@ pub(super) fn credit(
         if button.clicked() {
             child.memory_mut(|m| m.toggle_popup(id));
         }
+        secondary = button.secondary_clicked();
+        chosen = credit_menu::context(&child, &button, &full, |ui| {
+            credit_info_item(ui, tab, credits, &[])
+        });
         egui::popup_below_widget(
             &child,
             id,
@@ -164,7 +158,7 @@ pub(super) fn credit(
             |ui| {
                 for c in credits {
                     if style::button(ui, &c.name).clicked() {
-                        chosen = Some(c);
+                        chosen = Some(credit_menu::link(tab, &c.id, &c.name, false));
                     }
                 }
             },
@@ -176,19 +170,68 @@ pub(super) fn credit(
                 child.label(" / ");
             }
             let text = RichText::new(&c.name).size(13.);
-            if style::link(&mut child, text.underline())
-                .on_hover_text(&c.name)
-                .clicked()
-            {
-                chosen = Some(c);
+            let response = style::link(&mut child, text.underline()).on_hover_text(&c.name);
+            secondary |= response.secondary_clicked();
+            if response.clicked() {
+                chosen = Some(credit_menu::link(tab, &c.id, &c.name, false));
+            }
+            if let Some(link) = credit_menu::context(&child, &response, (&c.id, &c.name), |ui| {
+                let browse = if c.id.is_empty() {
+                    tr("按名称搜索")
+                } else {
+                    tr("查看曲目")
+                };
+                credit_menu::actions(ui, tab, &c.id, &c.name, browse)
+            }) {
+                chosen = Some(link);
             }
         }
     }
-    chosen.map(|c| crate::ui::CreditLink {
-        tab,
-        id: c.id.clone(),
-        name: c.name.clone(),
-    })
+    (chosen, secondary)
+}
+
+fn credit_entries<'a>(
+    credits: &'a [TrackCredit],
+    names: &[String],
+) -> std::borrow::Cow<'a, [TrackCredit]> {
+    if !credits.is_empty() {
+        return credits.into();
+    }
+    names
+        .iter()
+        .filter(|name| !name.trim().is_empty())
+        .map(|name| TrackCredit {
+            id: String::new(),
+            name: name.clone(),
+        })
+        .collect::<Vec<_>>()
+        .into()
+}
+
+pub(super) fn credit_info_item(
+    ui: &mut egui::Ui,
+    tab: CategoryTab,
+    credits: &[TrackCredit],
+    names: &[String],
+) -> Option<CreditLink> {
+    let entries = credit_entries(credits, names);
+    for c in entries.iter() {
+        let known = !c.id.is_empty();
+        let label = if known {
+            credit_menu::info_label(tab)
+        } else {
+            tr("按名称搜索")
+        };
+        let command = if known && entries.len() == 1 {
+            label.to_owned()
+        } else {
+            format!("{label} · {}", c.name)
+        };
+        if style::button(ui, command).on_hover_text(&c.name).clicked() {
+            return Some(credit_menu::link(tab, &c.id, &c.name, known));
+        }
+    }
+    None
 }
 
 pub(super) fn playback_indicator(ui: &mut egui::Ui, r: Rect, status: Status, number: usize) {

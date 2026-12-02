@@ -1,4 +1,5 @@
 use super::{
+    catalog::CatalogAction,
     data::{Pages, Services, TrackQuery},
     navigation::Screen,
     style, table, SignedUi,
@@ -14,20 +15,25 @@ impl SignedUi {
                 self.ignored_sources_page(ui, svc);
                 return;
             }
-            Screen::Library => {
-                let Some(query) = self.catalog.library(ui, svc) else {
-                    return;
+            Screen::Library | Screen::Search => {
+                let action = if screen == Screen::Library {
+                    self.catalog.library(ui, svc)
+                } else {
+                    self.catalog.search_page(ui, svc)
                 };
-                query
-            }
-            Screen::Search => match self.catalog.search_page(ui, svc) {
-                super::catalog::SearchAction::Tracks(query) => query,
-                super::catalog::SearchAction::OpenCategory => {
-                    self.navigate(Screen::Library);
-                    return;
+                match action {
+                    CatalogAction::Tracks(query) => query,
+                    CatalogAction::OpenCategory(link) => {
+                        self.open_category(link);
+                        return;
+                    }
+                    CatalogAction::Back => {
+                        self.back(ui.ctx().screen_rect().width() > 850.);
+                        return;
+                    }
+                    CatalogAction::Stay => return,
                 }
-                super::catalog::SearchAction::Stay => return,
-            },
+            }
             Screen::Favorites => TrackQuery::Favorites,
             Screen::History => {
                 ui.horizontal_wrapped(|ui| {
@@ -159,8 +165,28 @@ impl SignedUi {
         }
     }
     pub(super) fn open_credit(&mut self, link: crate::ui::CreditLink) {
-        self.navigate(Screen::Library);
-        self.catalog.open_credit(link.tab, link.id, link.name);
+        if link.id.is_empty() {
+            self.visit_library(|catalog| catalog.open_credit(link.tab, link.id, link.name));
+        } else {
+            self.open_category(link);
+        }
+    }
+
+    fn open_category(&mut self, link: crate::ui::CreditLink) {
+        if self.screen == Screen::Library
+            && self.catalog.tabs == link.tab
+            && self
+                .catalog
+                .category
+                .as_ref()
+                .is_some_and(|(id, _)| id == &link.id)
+        {
+            if link.show_info {
+                self.catalog.expand_category_info();
+            }
+            return;
+        }
+        self.visit_library(|catalog| catalog.open_category(link));
     }
 
     pub(super) fn browse_action(

@@ -119,22 +119,21 @@ pub(super) fn show(
             11.,
         );
     }
-    if let Some(nav) = credit(
+    let (artist_link, artist_context) = credit(
         ui,
         artist,
         &t.artist_credits,
         &t.artists,
         CategoryTab::Artist,
-    ) {
-        result = Some(RowEvent::Credit(nav));
-    }
-    if let Some(nav) = credit(
+    );
+    let (album_link, album_context) = credit(
         ui,
         album,
         &t.album_credits,
         t.album.as_slice(),
         CategoryTab::Album,
-    ) {
+    );
+    if let Some(nav) = artist_link.or(album_link) {
         result = Some(RowEvent::Credit(nav));
     }
     let source = t.source();
@@ -206,7 +205,10 @@ pub(super) fn show(
     }
     let more = control(&mut bar, "more", tr("更多操作"), true);
     let popup = more.id.with("commands");
-    let right_click = ui.rect_contains_pointer(rect) && ui.input(|i| i.pointer.secondary_clicked());
+    let right_click = !artist_context
+        && !album_context
+        && ui.rect_contains_pointer(rect)
+        && ui.input(|i| i.pointer.secondary_clicked());
     let keyboard =
         row.has_focus() && ui.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::F10));
     if more.clicked() || right_click || keyboard {
@@ -233,6 +235,16 @@ pub(super) fn show(
                 }
             }
             let multi = selected && data.matching.selected_tracks().len() > 1;
+            if !multi {
+                let album =
+                    credit_info_item(ui, CategoryTab::Album, &t.album_credits, t.album.as_slice());
+                let artist =
+                    credit_info_item(ui, CategoryTab::Artist, &t.artist_credits, &t.artists);
+                if let Some(link) = album.or(artist) {
+                    result = Some(RowEvent::Credit(link));
+                    ui.memory_mut(|m| m.close_popup());
+                }
+            }
             let group_can_play = playable
                 || (multi
                     && data

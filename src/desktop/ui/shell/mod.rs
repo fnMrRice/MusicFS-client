@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(super) struct Shell {
-    pub(super) history: Vec<Screen>,
+    pub(super) history: Vec<super::navigation::HistoryEntry>,
     pub(super) navigation: Option<bool>,
     health: Option<Task<bool>>,
     checked: Option<Instant>,

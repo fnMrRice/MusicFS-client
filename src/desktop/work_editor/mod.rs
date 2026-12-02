@@ -9,6 +9,9 @@ mod tags;
 #[cfg(test)]
 mod tests;
 
+// 专辑表单与抓轨目录选择器交替占用同一模态层，切换时保留背景遮罩。
+pub(crate) const MODAL_ID: &str = "work-editor";
+
 use crate::{i18n::tr, ui::Services};
 use eframe::egui;
 use musicfs_server_adapter::{
@@ -66,9 +69,16 @@ impl WorkEditor {
             self.dialog = Some(dialog);
         }
     }
-    pub fn reload_sources(&mut self) {
+    pub fn select_folder(
+        &mut self,
+        ui: &egui::Ui,
+        svc: Services<'_>,
+        location: CdLocation,
+        path: String,
+    ) {
         if let Some(dialog) = &mut self.dialog {
-            dialog.location.reload();
+            dialog.location_changed(Some(location::Change::Select(Some(location.clone()))));
+            dialog.location.select(ui, svc, location, path);
         }
     }
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<EditorEvent> {

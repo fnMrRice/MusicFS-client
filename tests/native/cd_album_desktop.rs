@@ -202,13 +202,10 @@ fn creates_cd_from_authorized_folder_in_native_window() {
     view.app.work_windows = WorkWindows::new(&view.prefs, &server.info.instance_id);
     view.app.navigate(Screen::Works("cd_album".into()));
     view.wait_for(tr("创建专辑"), true);
-    view.wait_for(tr("设置抓轨目录"), true);
-    view.wait_for("CD Library", true);
-    view.wait_for(tr("添加所选目录"), true);
     view.wait_for(tr("选择目录"), true);
+    view.wait_for(&tr("展开 {0}").replace("{0}", "CD Library"), true);
     view.wait_for("Disc A", true);
-    view.wait_for(tr("选择当前目录"), true);
-    view.wait_for(tr("自动配置"), true);
+    view.wait_for(tr("选择目录"), true);
     view.wait_for("Native CD Fixture", false);
     view.wait_for(tr("创建专辑"), true);
     view.wait_for(tr("‹  返回作品列表"), false);

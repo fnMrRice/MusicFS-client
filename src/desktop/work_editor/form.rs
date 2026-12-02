@@ -14,6 +14,22 @@ impl Dialog {
         recent_tags: &[String],
     ) -> Option<EditorEvent> {
         let cd = self.cd_draft();
+        let event = if cd {
+            let change = Frame::new()
+                .fill(style::background(ui.visuals().dark_mode))
+                .stroke(ui.visuals().window_stroke)
+                .corner_radius(9)
+                .inner_margin(Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    self.location.show(ui, svc)
+                })
+                .inner;
+            ui.add_space(8.);
+            self.location_changed(change)
+        } else {
+            None
+        };
         if cd && ui.available_width() >= 510. {
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 20.;
@@ -48,21 +64,6 @@ impl Dialog {
         }
         ui.add_space(8.);
         if cd {
-            let change = Frame::new()
-                .fill(style::background(ui.visuals().dark_mode))
-                .stroke(ui.visuals().window_stroke)
-                .corner_radius(9)
-                .inner_margin(Margin::symmetric(14, 10))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    self.location.show(ui, svc)
-                })
-                .inner;
-            if change.is_some() {
-                ui.ctx().request_repaint();
-            }
-            let event = self.location_changed(change);
-            ui.add_space(6.);
             ui.visuals_mut().collapsing_header_frame = true;
             style::collapsing(
                 ui,
@@ -110,20 +111,31 @@ impl Dialog {
         .labelled_by(label.id);
     }
 
-    fn location_changed(&mut self, change: Option<location::Change>) -> Option<EditorEvent> {
+    pub(super) fn location_changed(
+        &mut self,
+        change: Option<location::Change>,
+    ) -> Option<EditorEvent> {
         let change = change?;
-        if matches!(
-            change,
-            location::Change::Select(_) | location::Change::Unavailable
-        ) {
+        if matches!(change, location::Change::Select(_)) {
             if let Some(last) = self.inspected.take() {
                 fields::clear_inspection(&mut self.data, last);
             }
         }
         match change {
             location::Change::Select(value) => Some(EditorEvent::Location(value)),
-            location::Change::Unavailable => None,
-            location::Change::Inspect(new) => {
+            location::Change::Inspect(mut new) => {
+                if !self.data.title.trim().is_empty() {
+                    new.title.clear();
+                }
+                if !self.data.description.trim().is_empty() {
+                    new.description.clear();
+                }
+                if !self.data.credits.is_empty() {
+                    new.credits.clear();
+                }
+                if self.data.cover_image.is_some() || self.data.cover_url.is_some() {
+                    new.cover_image = None;
+                }
                 fields::apply_inspection(&mut self.data, &new);
                 self.inspected = Some(new);
                 None

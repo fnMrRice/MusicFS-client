@@ -76,8 +76,14 @@ impl SignedUi {
         }
         if let Some(setup) = &mut self.work_windows.roots {
             if setup.show(ui, svc) {
+                if let Some((location, path)) = setup.confirmed.take() {
+                    self.work_windows
+                        .editor
+                        .select_folder(ui, svc, location.clone(), path);
+                    self.work_windows.location = Some(location);
+                    self.work_windows.location_changed = true;
+                }
                 self.work_windows.roots = None;
-                self.work_windows.editor.reload_sources();
                 ui.ctx().request_repaint();
             }
             return;
@@ -122,28 +128,57 @@ impl SignedUi {
             return;
         }
         let mut cancel = false;
-        let modal = egui::Modal::new(egui::Id::new("delete-work")).show(ui.ctx(), |ui| {
-            ui.heading(tr("删除作品"));
-            ui.label(tr("将「{0}」标记为删除？").replace("{0}", &work.title));
-            ui.weak(tr("作品将从列表中移除。清理数据库时会永久删除作品记录。"));
-            if let Some(error) = &request.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
-            ui.horizontal(|ui| {
-                let busy = request.busy();
-                cancel = style::add_button(ui, !busy, egui::Button::new(tr("取消"))).clicked();
-                if style::add_button(ui, !busy, egui::Button::new(tr("确认删除"))).clicked() {
-                    let server = svc.server.clone();
-                    let id = work.work_id.clone();
-                    request.start(ui.ctx(), svc.runtime, async move {
-                        server.delete_work(&id).await
+        let modal = egui::Modal::new(egui::Id::new("delete-work"))
+            .frame(egui::Frame::window(&ui.ctx().style()).inner_margin(20))
+            .show(ui.ctx(), |ui| {
+                let width = (ui.ctx().screen_rect().width() - 64.).clamp(120., 420.);
+                ui.set_width(width);
+                ui.spacing_mut().item_spacing.y = 10.;
+                ui.add_space(4.);
+                ui.heading(egui::RichText::new(tr("删除作品")).font(style::bold(ui, 20.)));
+                egui::Frame::new()
+                    .fill(style::background(ui.visuals().dark_mode))
+                    .corner_radius(7)
+                    .inner_margin(12)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(&work.title).font(style::bold(ui, 15.)),
+                            )
+                            .wrap(),
+                        );
                     });
+                ui.weak(tr("作品将从列表移除，清理数据库时永久删除。"));
+                if let Some(error) = &request.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
                 }
-                if busy {
-                    ui.spinner();
-                }
+                ui.separator();
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let busy = request.busy();
+                    let confirm = egui::Button::new(
+                        egui::RichText::new(tr("确认删除")).color(egui::Color32::WHITE),
+                    )
+                    .fill(egui::Color32::from_rgb(165, 52, 59))
+                    .min_size(egui::vec2(88., 36.));
+                    if ui.add_enabled(!busy, confirm).clicked() {
+                        let server = svc.server.clone();
+                        let id = work.work_id.clone();
+                        request.start(ui.ctx(), svc.runtime, async move {
+                            server.delete_work(&id).await
+                        });
+                    }
+                    cancel = style::add_button(
+                        ui,
+                        !busy,
+                        egui::Button::new(tr("取消")).min_size(egui::vec2(70., 36.)),
+                    )
+                    .clicked();
+                    if busy {
+                        ui.spinner();
+                    }
+                });
             });
-        });
         if !request.busy() && (cancel || modal.should_close()) {
             self.work_windows.deletion = None;
         }

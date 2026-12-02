@@ -22,7 +22,7 @@ impl Dialog {
         let compact = room.y < 530.;
         let mut close = false;
         let mut event = None;
-        let modal = egui::Modal::new(egui::Id::new("work-editor"))
+        let modal = egui::Modal::new(egui::Id::new(super::MODAL_ID))
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_width(room.x.clamp(1., 680.));

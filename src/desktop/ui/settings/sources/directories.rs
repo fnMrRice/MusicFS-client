@@ -1,4 +1,5 @@
 mod browser;
+mod dialog;
 #[cfg(test)]
 #[path = "../../../../../tests/native/settings_sources.rs"]
 mod tests;
@@ -66,13 +67,13 @@ pub(super) enum Action {
 
 pub(super) struct Editor {
     pub(super) scan_after_save: bool,
-    cd_draft_enabled: Option<bool>,
+    pub(super) cd_draft_enabled: Option<bool>,
     config: Config,
     action: Action,
     name: String,
     options: Options,
     browser: browser::Browser,
-    selected: Vec<(String, String, String)>,
+    pub(super) selected: Vec<(String, String, String)>,
     save: Load<Outcome>,
     key: Option<String>,
     sent: Option<Value>,
@@ -117,62 +118,10 @@ impl Editor {
     }
     pub(super) fn cd_draft(config: Config, enabled: bool) -> Self {
         let mut editor = Self::new(config, Action::Add);
+        editor.browser = browser::Browser::single();
         editor.scan_after_save = false;
         editor.cd_draft_enabled = Some(enabled);
         editor
-    }
-    pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, instance: &str, plugin_id: &str) -> Option<Event> {
-        if self.save.poll() {
-            return self.save.value.take().map(Event::Saved);
-        }
-        let mut event = None;
-        let title = match self.action {
-            Action::Add if self.cd_draft_enabled.is_some() => "设置抓轨目录",
-            Action::Add => "添加本地目录",
-            Action::Edit(_) => "编辑目录配置",
-            Action::Remove(_) => "删除本地目录",
-        };
-        egui::Window::new(tr(title)).id(egui::Id::new(("edit-music-directory",instance))).collapsible(false)
-        .default_width(495.).max_height((ui.ctx().screen_rect().height()-90.).max(180.)).vscroll(true).show(ui.ctx(),|ui|{
-            let uncertain=self.sent.is_some();
-            let mut submit=false;
-            ui.add_enabled_ui(!self.save.busy()&&!uncertain,|ui|{
-                match self.action {
-                    Action::Add=>{
-                        if self.cd_draft_enabled == Some(false) {
-                            ui.label(tr("此抓轨来源已禁用。可先设置目录，启用来源后再导入专辑。"));
-                        }
-                        ui.weak(super::directory_prompt(plugin_id));
-                        self.browser.show(ui,svc,instance,&self.config.roots,&mut self.selected, plugin_id);
-                    },
-                    Action::Edit(_)=>{ui.label(tr("目录名称")); ui.text_edit_singleline(&mut self.name);},
-                    Action::Remove(_)=>{ui.label(format!("{} · {}",tr("删除本地目录"),self.name));ui.weak(tr("仅移除此音乐导入目录，磁盘文件和已有曲库记录会保留，允许访问的目录不受影响。"));}
-                }
-                if self.cd_draft_enabled.is_some() {
-                    visibility_options(ui, &mut self.options);
-                } else if !matches!(self.action,Action::Remove(_)) {
-                    options_ui(ui,&mut self.options);
-                }
-                let can=match &self.action {
-                    Action::Add=>!self.selected.is_empty(),
-                    Action::Remove(id)=>self.config.roots.iter().any(|r|&r.id==id),
-                    Action::Edit(id)=>self.config.roots.iter().find(|r|&r.id==id).is_some_and(|r|
-                        !self.name.trim().is_empty() && (self.name.trim()!=r.name || self.options!=self.original_options(r)))
-                };
-                if style::add_button(ui, can,egui::Button::new(tr(match self.action {Action::Add=>"添加所选目录",Action::Remove(_)=>"删除",_=>"保存"}))).clicked(){submit=true;}
-            });
-            if self.save.busy(){ ui.spinner();ui.weak(tr("正在应用目录设置…")); }
-            if let Some(e)=&self.save.error {
-                ui.colored_label(ui.visuals().error_fg_color,e);
-                let conflict=e.contains("HTTP 412")||e.contains("HTTP 409")||e.contains("superseded")||e.contains("failed");
-                if conflict {
-                    if style::button(ui, tr("重新读取配置并放弃未保存选择")).clicked(){event=Some(Event::Reload);}
-                }else if style::button(ui, tr("继续确认保存结果")).clicked(){submit=true;}
-            }
-            if !self.save.busy() && style::button(ui, tr("取消")).clicked(){event=Some(Event::Close);}
-            if submit {self.submit(ui,svc,instance);}
-        });
-        event
     }
     fn original_options(&self, r: &Root) -> Options {
         r.import_defaults
@@ -194,7 +143,9 @@ impl Editor {
             let edit = matches!(&self.action,Action::Edit(id) if id==&r.id);
             let mut v = json!({"id":r.id,"name":if edit{self.name.trim()}else{&r.name}});
             // 省略已有目录未修改的选项，由服务端保留继承或显式覆盖关系。
-            if edit && self.options != self.original_options(r) {
+            let chosen = self.cd_draft_enabled.is_some()
+                && self.selected.first().is_some_and(|v| v.0 == r.id);
+            if (edit || chosen) && self.options != self.original_options(r) {
                 v["importDefaults"] = json!(self.options);
             }
             roots.push(v);
@@ -202,6 +153,9 @@ impl Editor {
         if matches!(self.action, Action::Add) {
             let defaults = self.config.import_options.as_ref().map(|v| v.import_defaults.clone()).unwrap_or_default();
             for (id, name, path) in &self.selected {
+                if self.config.roots.iter().any(|r| r.id == *id) {
+                    continue;
+                }
                 let mut root = json!({"id":id,"name":name,"path":path});
                 if self.cd_draft_enabled.is_none() || self.options != defaults {
                     root["importDefaults"] = json!(self.options);

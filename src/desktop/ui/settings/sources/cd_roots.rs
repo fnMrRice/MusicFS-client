@@ -1,3 +1,5 @@
+mod dialog;
+
 use super::{
     api::{get, list, path_id, Load},
     directories::{Config, Editor, Event},
@@ -62,6 +64,7 @@ fn cd_instances(plugins: Vec<SourcePlugin>) -> Result<Vec<Instance>, String> {
 
 #[derive(Default)]
 pub(in crate::ui) struct CdRootSetup {
+    pub(in crate::ui) confirmed: Option<(musicfs_server_adapter::cd_album::CdLocation, String)>,
     sources: Load<Vec<Instance>>,
     config: Load<Config>,
     selected: Option<usize>,
@@ -91,62 +94,47 @@ impl CdRootSetup {
                     ));
                 }
             }
-            if let Some(editor) = &mut self.editor {
-                return match editor.show(ui, svc, &instance.instance_id, CD_ALBUM_PLUGIN) {
-                    Some(Event::Close | Event::Saved(_)) => true,
-                    Some(Event::Reload) => {
-                        self.editor = None;
-                        self.config = Load::default();
-                        ui.ctx().request_repaint();
-                        false
+        }
+        self.dialog(ui.ctx(), svc)
+    }
+
+    fn pick_instance(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
+        if self.sources.status(ui) || self.sources.initial() {
+            let server = svc.server.clone();
+            self.sources.start(ui, svc, async move {
+                cd_instances(list(&server, "/admin/plugins").await?)
+            });
+        }
+        if let Some(instances) = &self.sources.value {
+            if let Some(instance) = self.selected.and_then(|i| instances.get(i)) {
+                if self.config.status(ui) || self.config.initial() {
+                    let path = format!(
+                        "/admin/plugin-instances/{}/configuration",
+                        path_id(&instance.instance_id)
+                    );
+                    let server = svc.server.clone();
+                    self.config
+                        .start(ui, svc, async move { get(&server, &path).await });
+                }
+                if instances.len() > 1
+                    && !self.config.busy()
+                    && style::button(ui, tr("选择其他实例")).clicked()
+                {
+                    self.config = Load::default();
+                    self.selected = None;
+                }
+            } else {
+                for (index, instance) in instances.iter().enumerate() {
+                    let mut label = format!("{} · {}", instance.name, instance.instance_id);
+                    if instance.runtime_state == "disabled" {
+                        label.push_str(&format!(" · {}", tr("已禁用")));
                     }
-                    None => false,
-                };
+                    if style::button(ui, &label).clicked() {
+                        self.selected = Some(index);
+                    }
+                }
             }
         }
-        let mut close = false;
-        egui::Window::new(tr("设置抓轨目录"))
-            .collapsible(false)
-            .show(ui.ctx(), |ui| {
-                if self.sources.status(ui) || self.sources.initial() {
-                    let server = svc.server.clone();
-                    self.sources.start(ui, svc, async move {
-                        cd_instances(list(&server, "/admin/plugins").await?)
-                    });
-                }
-                if let Some(instances) = &self.sources.value {
-                    if let Some(instance) = self.selected.and_then(|i| instances.get(i)) {
-                        if self.config.status(ui) || self.config.initial() {
-                            let path = format!(
-                                "/admin/plugin-instances/{}/configuration",
-                                path_id(&instance.instance_id)
-                            );
-                            let server = svc.server.clone();
-                            self.config
-                                .start(ui, svc, async move { get(&server, &path).await });
-                        }
-                        if instances.len() > 1
-                            && !self.config.busy()
-                            && style::button(ui, tr("选择其他实例")).clicked()
-                        {
-                            self.config = Load::default();
-                            self.selected = None;
-                        }
-                    } else {
-                        for (index, instance) in instances.iter().enumerate() {
-                            let mut label = format!("{} · {}", instance.name, instance.instance_id);
-                            if instance.runtime_state == "disabled" {
-                                label.push_str(&format!(" · {}", tr("已禁用")));
-                            }
-                            if style::button(ui, &label).clicked() {
-                                self.selected = Some(index);
-                            }
-                        }
-                    }
-                }
-                close = style::button(ui, tr("返回")).clicked();
-            });
-        close
     }
 }
 

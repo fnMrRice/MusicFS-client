@@ -13,7 +13,7 @@
   "删除作品": ["Delete work","刪除作品","作品を削除"],
   "确认删除": ["Confirm deletion","確認刪除","削除を確定"],
   "将「{0}」标记为删除？": ["Mark “{0}” as deleted?","將「{0}」標記為刪除？","「{0}」を削除済みにしますか？"],
-  "作品将从列表中移除。清理数据库时会永久删除作品记录。": ["The work will be hidden from lists. Its record is permanently removed when you clean up the database.","作品將從列表中移除。清理資料庫時會永久刪除作品紀錄。","作品は一覧から非表示になります。データベースを整理すると記録が完全に削除されます。"],
+  "作品将从列表移除，清理数据库时永久删除。": ["The work will be hidden from lists. Its record is permanently removed when you clean up the database.","作品將從列表中移除。清理資料庫時會永久刪除作品紀錄。","作品は一覧から非表示になります。データベースを整理すると記録が完全に削除されます。"],
   "作品已标记删除。": ["Work marked as deleted.","作品已標記刪除。","作品を削除済みにしました。"],
   "搜索在线资料": ["Search online metadata","搜尋線上資料","オンラインで情報を検索"],
   "作品操作": ["Work actions","作品操作","作品の操作"],

@@ -223,3 +223,53 @@ fn existing_cd_uses_its_toc_and_only_loads_gd3_release_details_on_request() {
     assert_eq!(searches.load(Ordering::SeqCst), 2);
     assert!(matches!(panel.event, Some(EditorEvent::Saved {id,created:false,..}) if id=="album"));
 }
+
+#[test]
+fn confirmed_folder_is_visible_and_inspected_without_overwriting_manual_title() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = rt.block_on(http_fixture::session(|url| match url.path() {
+        "/api/v1/cd-album-draft/inspect" => {
+            json!({"title":"From disc","description":"01. Opening","credits":[]})
+        }
+        _ => json!({}),
+    }));
+    let activity = server.listen_activity(|| {});
+    let player = Player::new(|_| Err("Unexpected playback".into())).unwrap();
+    let mut panel = Panel::new(Services {
+        runtime: rt.handle(),
+        server: &server,
+        activity: &activity,
+        player: &player,
+    });
+    panel.editor.create(&kind("cd_album"), None);
+    panel.editor.dialog.as_mut().unwrap().data.title = "Manual".into();
+    let selected = CdLocation {
+        provider_instance_id: "rip".into(),
+        root_id: "disc".into(),
+        path: ".".into(),
+    };
+    let path = "resource://music/Disc A";
+    let _ = panel.ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            panel
+                .editor
+                .select_folder(ui, panel.svc, selected.clone(), path.into())
+        });
+    });
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let tree = panel.frame(vec![]);
+        let dialog = panel.editor.dialog.as_ref().unwrap();
+        if dialog.data.description == "01. Opening" {
+            assert_eq!(dialog.data.title, "Manual");
+            assert_eq!(dialog.location.selected.as_ref(), Some(&selected));
+            assert!(tree
+                .nodes
+                .iter()
+                .any(|(_, n)| n.value() == Some(path) || n.label() == Some(path)));
+            break;
+        }
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}

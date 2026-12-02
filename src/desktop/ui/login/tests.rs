@@ -16,7 +16,9 @@ fn frame(
             events,
             ..Default::default()
         },
-        |ctx| login.show(ctx, state),
+        |ctx| {
+            login.show(ctx, state);
+        },
     )
 }
 
@@ -104,6 +106,18 @@ fn login_fields_accept_clicks_in_the_padding_and_show_only_current_actions() {
         field(&tree, Role::PasswordInput, "登录令牌").1.value(),
         Some("••••")
     );
+    #[cfg(windows)]
+    {
+        let quit = control(&tree, Role::Button, "退出 MusicFS").0;
+        let input = egui::RawInput {
+            events: action(quit, Action::Click),
+            ..Default::default()
+        };
+        let mut quit_requested = false;
+        let _ = ctx.run(input, |ctx| quit_requested |= login.show(ctx, &mut state));
+        assert!(quit_requested);
+        assert_eq!(state.prefs.saved_login.as_deref(), Some("fixture"));
+    }
 }
 
 fn control<'a>(tree: &'a TreeUpdate, role: Role, label: &str) -> &'a (NodeId, Node) {

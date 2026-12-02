@@ -79,7 +79,7 @@ pub(super) unsafe fn event(hwnd: HWND, window: &Window, w: WPARAM, l: LPARAM) {
     }
     let event = l as u32 & 0xffff;
     if event == NIN_SELECT || event == NIN_SELECT + 1 {
-        window.sender.send(SystemAction::Show);
+        window.send(SystemAction::Show);
     } else if event == WM_CONTEXTMENU {
         let mut at = POINT {
             x: w as i16 as i32,

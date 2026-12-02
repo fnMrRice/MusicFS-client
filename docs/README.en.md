@@ -19,6 +19,8 @@ MusicFS Desktop connects to a running MusicFS Server. The interface, server conn
 
 On Windows, hover over MusicFS on the taskbar. Use the buttons below the window preview to go back a track, play or pause, or skip to the next track. Right-click the taskbar button or notification area icon to show the main window, control playback or quit. On macOS, use the menu bar icon. Linux desktops with StatusNotifierItem support show a tray menu. The system media controls display the current track and artwork, and work while the main window is minimized.
 
+On Windows, clicking × or pressing Alt+F4 minimizes the main window to the taskbar by default and keeps music playing. Click its taskbar button to return. In the appearance and language settings, you can also choose to hide the window in the system tray or quit. Click the notification area icon to restore a hidden window. Choose **Quit MusicFS** to stop playback and exit.
+
 ## Library and settings
 
 - Playing a song follows its current default source. Expand its source versions to play a specific version now or next, or set and clear a manual default. Different versions of the same song appear separately in the queue. Playlists store songs. Playing a file in the folder browser uses that file's source.

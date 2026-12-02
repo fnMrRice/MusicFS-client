@@ -108,12 +108,16 @@ struct SignedUi {
 }
 
 enum HostAction {
+    #[cfg(windows)]
+    Quit,
     Reauthenticate,
     Audio(crate::model::audio::AudioAction),
     Logout,
     Language(String),
     Theme(String),
     Accent(String),
+    #[cfg(windows)]
+    CloseAction(crate::model::CloseAction),
     Fades(FadeSettings),
     PlaybackMode(PlaybackMode),
 }
@@ -136,7 +140,7 @@ impl DesktopUi {
         &mut self,
         ctx: &egui::Context,
         state: &mut DesktopState,
-        system: &crate::system::DesktopSystem,
+        system: &mut crate::system::DesktopSystem,
     ) {
         crate::i18n::apply(&state.prefs.language);
         if self.theme != state.prefs.theme
@@ -150,9 +154,14 @@ impl DesktopUi {
         let Some(connection) = &state.connection else {
             self.signed = None;
             self.activity = None;
-            self.login
+            let _quit_requested = self
+                .login
                 .get_or_insert_with(|| login::Login::new(&state.prefs))
                 .show(ctx, state);
+            #[cfg(windows)]
+            if _quit_requested {
+                system.quit(ctx);
+            }
             return;
         };
         self.login = None;
@@ -183,6 +192,8 @@ impl DesktopUi {
                 Err(error) => state.error = Some(error),
             },
             Some(HostAction::Logout) => state.disconnect(ctx),
+            #[cfg(windows)]
+            Some(HostAction::Quit) => system.quit(ctx),
             Some(HostAction::Reauthenticate) => state.reauthenticate(ctx),
             Some(HostAction::Language(language)) => {
                 state.prefs.language = language;
@@ -197,6 +208,11 @@ impl DesktopUi {
                 state.prefs.accent = accent;
                 state.save_preferences();
                 ctx.request_repaint();
+            }
+            #[cfg(windows)]
+            Some(HostAction::CloseAction(value)) => {
+                state.prefs.close_action = value;
+                state.save_preferences();
             }
             Some(HostAction::PlaybackMode(mode)) => {
                 match svc.player.command(PlayerCommand::SetPlaybackMode { mode }) {

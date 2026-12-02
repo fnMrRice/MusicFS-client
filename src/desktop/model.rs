@@ -4,6 +4,11 @@ use eframe::egui::Context;
 use musicfs_player_core::{FadeSettings, PlaybackMode};
 #[path = "model/audio.rs"]
 pub mod audio;
+#[cfg(windows)]
+#[path = "model/close_action.rs"]
+mod close_action;
+#[cfg(windows)]
+pub(crate) use close_action::CloseAction;
 #[path = "model/credentials.rs"]
 pub(crate) mod credentials;
 #[path = "model/queue.rs"]
@@ -33,6 +38,8 @@ pub struct Preferences {
     pub theme: String,
     pub accent: String,
     pub language: String,
+    #[cfg(windows)]
+    pub close_action: CloseAction,
     pub work_view: WorkView,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub cd_locations: std::collections::BTreeMap<String, CdLocation>,
@@ -56,6 +63,8 @@ impl Default for Preferences {
             theme: "dark".into(),
             accent: "default".into(),
             language: "system".into(),
+            #[cfg(windows)]
+            close_action: CloseAction::default(),
             work_view: WorkView::default(),
             cd_locations: Default::default(),
             recent_work_tags: Default::default(),

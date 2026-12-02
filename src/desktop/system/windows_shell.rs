@@ -20,12 +20,14 @@ use windows_sys::Win32::{
 const CLASS: &str = "MusicFS.Shell.1";
 const TRAY_EVENT: u32 = WM_APP + 17;
 const RETRY: usize = 1;
+const BACKGROUND_TICK: usize = 2;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
 
 struct Window {
+    main: HWND,
     sender: SystemSender,
     icon: HICON,
     taskbar_created: u32,
@@ -41,7 +43,23 @@ pub(crate) struct WindowsShell {
     window: Box<Window>,
 }
 
+impl Window {
+    fn send(&self, action: SystemAction) {
+        self.sender.send(action);
+        unsafe {
+            if IsWindowVisible(self.main) == 0 {
+                PostMessageW(self.main, WM_PAINT, 0, 0);
+            }
+        }
+    }
+}
+
 impl WindowsShell {
+    pub(super) fn prepare_tray_hide(&self) -> bool {
+        self.window.registered.get()
+            && unsafe { SetTimer(self.hwnd, BACKGROUND_TICK, 1000, None) != 0 }
+    }
+
     pub(crate) fn new(main: isize, sender: SystemSender) -> Result<Self, String> {
         unsafe {
             let instance = GetModuleHandleW(null());
@@ -77,6 +95,7 @@ impl WindowsShell {
                 .map_err(|e| eprintln!("MusicFS taskbar initialization failed: {e}"))
                 .ok();
             let window = Box::new(Window {
+                main: main as HWND,
                 sender,
                 icon,
                 activation: RegisterWindowMessageW(name.as_ptr()),
@@ -134,6 +153,7 @@ impl Drop for WindowsShell {
     fn drop(&mut self) {
         unsafe {
             KillTimer(self.hwnd, RETRY);
+            KillTimer(self.hwnd, BACKGROUND_TICK);
             tray::remove(self.hwnd);
             DestroyWindow(self.hwnd);
         }
@@ -166,7 +186,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     if msg == window.activation && msg != 0 {
         if let Some((action, _, _)) = w.checked_sub(1).and_then(|i| menu::ITEMS.get(i)) {
             if window.state.borrow().allows(*action) {
-                window.sender.send(*action);
+                window.send(*action);
                 return 1;
             }
         }
@@ -174,6 +194,17 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     }
     match msg {
         WM_TIMER if w == RETRY => tray::register(hwnd, window),
+        WM_TIMER if w == BACKGROUND_TICK => {
+            if IsWindowVisible(window.main) != 0 {
+                KillTimer(hwnd, BACKGROUND_TICK);
+            } else if !window.registered.get() {
+                ShowWindow(window.main, SW_SHOWMINNOACTIVE);
+                KillTimer(hwnd, BACKGROUND_TICK);
+            } else {
+                // Windows 不为隐藏窗口重绘，仍需唤醒根视口以处理播放进度和系统命令。
+                PostMessageW(window.main, WM_PAINT, 0, 0);
+            }
+        }
         TRAY_EVENT => tray::event(hwnd, window, w, l),
         WM_NCDESTROY => {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);

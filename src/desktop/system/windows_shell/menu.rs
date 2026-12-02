@@ -98,7 +98,7 @@ pub(super) unsafe fn popup(hwnd: HWND, window: &Window, at: POINT) {
     DestroyMenu(menu);
     if let Some((action, _, _)) = id.checked_sub(1).and_then(|i| ITEMS.get(i as usize)) {
         if window.state.borrow().allows(*action) {
-            window.sender.send(*action);
+            window.send(*action);
         }
     }
 }

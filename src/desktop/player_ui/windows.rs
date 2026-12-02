@@ -140,10 +140,7 @@ fn mini_header(ui: &mut egui::Ui, now: &Presentation, visible: &AtomicBool) {
             .on_hover_text(tr("返回主窗口"))
             .clicked()
         {
-            ui.ctx()
-                .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
-            ui.ctx()
-                .send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+            crate::system::show_main_window(ui.ctx());
             visible.store(false, Ordering::Relaxed);
             ui.ctx().send_viewport_cmd(ViewportCommand::Close);
             ui.ctx().request_repaint_of(ViewportId::ROOT);

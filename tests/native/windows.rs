@@ -63,6 +63,7 @@ fn restore_button_brings_back_main_and_closes_its_own_viewport() {
     let main = &output.viewport_output[&ViewportId::ROOT].commands;
     let mini = &output.viewport_output[&mini_id].commands;
     assert!(!visible.load(Ordering::Relaxed));
+    assert!(main.contains(&ViewportCommand::Visible(true)));
     assert!(main.contains(&ViewportCommand::Minimized(false)));
     assert!(main.contains(&ViewportCommand::Focus));
     assert!(mini.contains(&ViewportCommand::Close));

@@ -33,7 +33,8 @@ impl Login {
         }
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, state: &mut DesktopState) {
+    pub fn show(&mut self, ctx: &egui::Context, state: &mut DesktopState) -> bool {
+        let mut quit_requested = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(style::background(ctx.style().visuals.dark_mode)))
             .show(ctx, |ui| {
@@ -69,7 +70,9 @@ impl Login {
                                 let form = ui.allocate_ui_with_layout(
                                     Vec2::new(width, 0.),
                                     Layout::top_down(Align::Min),
-                                    |ui| self.form(ui, state),
+                                    |ui| {
+                                        quit_requested = self.form(ui, state);
+                                    },
                                 );
                                 ui.add_space(20.);
                                 let height = form.response.rect.height();
@@ -81,9 +84,10 @@ impl Login {
                     },
                 );
             });
+        quit_requested
     }
 
-    fn form(&mut self, ui: &mut Ui, state: &mut DesktopState) {
+    fn form(&mut self, ui: &mut Ui, state: &mut DesktopState) -> bool {
         let dark = ui.visuals().dark_mode;
         style::note(ui);
         ui.add_space(18.);
@@ -173,10 +177,21 @@ impl Login {
             }
         }
         ui.add_space(8.);
-        if let Some(language) = super::settings::language_menu(ui, &state.prefs.language) {
-            state.prefs.language = language;
-            state.save_preferences();
-            ui.ctx().request_repaint();
-        }
+        ui.horizontal_wrapped(|ui| {
+            if let Some(language) = super::settings::language_menu(ui, &state.prefs.language) {
+                state.prefs.language = language;
+                state.save_preferences();
+                ui.ctx().request_repaint();
+            }
+            #[cfg(windows)]
+            {
+                style::button(ui, tr("退出 MusicFS")).clicked()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        })
+        .inner
     }
 }

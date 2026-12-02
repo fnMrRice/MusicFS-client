@@ -240,6 +240,11 @@ impl SignedUi {
                 *action = Some(HostAction::Logout);
                 ui.memory_mut(|m| m.close_popup());
             }
+            #[cfg(windows)]
+            if style::button(ui, tr("退出 MusicFS")).clicked() {
+                *action = Some(HostAction::Quit);
+                ui.memory_mut(|m| m.close_popup());
+            }
         });
         caption::separator(&mut right);
         if icons::selectable_button(

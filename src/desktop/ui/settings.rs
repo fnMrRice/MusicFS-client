@@ -57,6 +57,26 @@ pub(super) fn language_menu(ui: &mut egui::Ui, current: &str) -> Option<String> 
     (selected != current).then(|| selected.to_owned())
 }
 
+#[cfg(windows)]
+fn close_action_menu(ui: &mut egui::Ui, current: crate::model::CloseAction) -> Option<HostAction> {
+    use crate::model::CloseAction;
+
+    let label = ui.label(tr("关闭主窗口时"));
+    let choices = ui.horizontal_wrapped(|ui| {
+        let mut selected = current;
+        for (value, text) in [
+            (CloseAction::Taskbar, "最小化到任务栏"),
+            (CloseAction::Tray, "隐藏到系统托盘"),
+            (CloseAction::Quit, "退出 MusicFS"),
+        ] {
+            style::radio_value(ui, &mut selected, value, tr(text));
+        }
+        (selected != current).then_some(HostAction::CloseAction(selected))
+    });
+    choices.response.labelled_by(label.id);
+    choices.inner
+}
+
 impl Settings {
     pub(super) fn open_online_search(&mut self, provider: &str, query: &str) {
         self.tab = 0;
@@ -123,6 +143,13 @@ impl Settings {
                         ui.add_space(10.);
                         if let Some(value) = language_menu(ui, &prefs.language) {
                             *action = Some(HostAction::Language(value));
+                        }
+                        #[cfg(windows)]
+                        {
+                            ui.add_space(10.);
+                            if let Some(change) = close_action_menu(ui, prefs.close_action) {
+                                *action = Some(change);
+                            }
                         }
                     }
                     5 => {

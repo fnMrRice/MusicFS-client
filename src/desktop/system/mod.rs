@@ -6,6 +6,8 @@ pub(crate) use titlebar::{has_custom_titlebar, maximize_hovered, publish_titleba
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod unix;
 #[cfg(windows)]
+mod window_lifecycle;
+#[cfg(windows)]
 mod windows_frame;
 #[cfg(windows)]
 mod windows_media;
@@ -46,6 +48,8 @@ pub(crate) struct DesktopSystem {
     last: Option<SystemState>,
     last_update: Instant,
     #[cfg(windows)]
+    root: window_lifecycle::RootWindow,
+    #[cfg(windows)]
     frame: Option<windows_frame::Frame>,
     #[cfg(windows)]
     thumbnail: Option<windows_shell::Thumbnail>,
@@ -61,6 +65,16 @@ fn available<T>(result: Result<T, String>) -> Option<T> {
     result
         .map_err(|e| eprintln!("MusicFS desktop integration: {e}"))
         .ok()
+}
+
+pub(crate) fn show_main_window(ctx: &Context) {
+    for command in [
+        ViewportCommand::Visible(true),
+        ViewportCommand::Minimized(false),
+        ViewportCommand::Focus,
+    ] {
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
+    }
 }
 
 impl DesktopSystem {
@@ -97,6 +111,8 @@ impl DesktopSystem {
             epoch,
             last: None,
             last_update: Instant::now(),
+            #[cfg(windows)]
+            root: Default::default(),
             #[cfg(windows)]
             frame,
             #[cfg(windows)]
@@ -150,16 +166,11 @@ impl DesktopSystem {
         let mut changed = false;
         for (epoch, action) in self.rx.try_iter().take(64) {
             match action {
-                SystemAction::Show => {
-                    for command in [
-                        ViewportCommand::Visible(true),
-                        ViewportCommand::Minimized(false),
-                        ViewportCommand::Focus,
-                    ] {
-                        ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
-                    }
-                }
+                SystemAction::Show => show_main_window(ctx),
                 SystemAction::Quit => {
+                    #[cfg(windows)]
+                    self.root.quit(ctx);
+                    #[cfg(not(windows))]
                     ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close)
                 }
                 #[cfg(target_os = "linux")]
@@ -192,7 +203,18 @@ impl DesktopSystem {
                 _ => {}
             }
         }
+        #[cfg(windows)]
+        self.root.handle_close(ctx, desktop.prefs.close_action, || {
+            self.shell
+                .as_ref()
+                .is_some_and(windows_shell::WindowsShell::prepare_tray_hide)
+        });
         changed
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn quit(&mut self, ctx: &Context) {
+        self.root.quit(ctx);
     }
 
     pub fn shutdown(&mut self) {

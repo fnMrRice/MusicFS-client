@@ -154,7 +154,6 @@ impl Field {
                 *value = checked.to_string();
             }
         } else {
-            let description = ui.add(egui::Label::new(label).wrap());
             let dark = ui.visuals().dark_mode;
             let fill = style::background(dark);
             let border = style::line(dark).lerp_to_gamma(style::muted(dark), 0.32);
@@ -165,8 +164,13 @@ impl Field {
             widgets.inactive.weak_bg_fill = fill;
             widgets.inactive.bg_stroke = egui::Stroke::new(1_f32, border);
             widgets.hovered.bg_stroke = egui::Stroke::new(1_f32, style::muted(dark));
+            if self.kind == "directoryList" {
+                directories::show(ui, label, value, self.read_only);
+                self.text.help(ui);
+                return;
+            }
+            let description = ui.add(egui::Label::new(label).wrap());
             match self.kind.as_str() {
-                "directoryList" => directories::show(ui, value, self.read_only),
                 "text" | "number" => {
                     let response = ui.add(
                         egui::TextEdit::singleline(value)

@@ -127,7 +127,7 @@ impl Browser {
                 {
                     ui.weak(tr(match (self.path.is_empty(), plugin_id) {
                         (true, super::super::CD_ALBUM_PLUGIN) => "请在插件管理的「本地文件读取」配置中添加可读目录。",
-                        (true, super::super::LOCAL_MUSIC_PLUGIN) => "暂无可选目录。请在「本地文件读取」的「额外可读目录」中添加本机目录，或在服务端的 resourceLocations 中配置远程位置。",
+                        (true, super::super::LOCAL_MUSIC_PLUGIN) => "暂无可选目录。请在「本地文件读取」的「可读目录」中添加本机目录，或在服务端的 resourceLocations 中配置远程位置。",
                         _ => "此目录没有可浏览的子目录。",
                     }));
                 }

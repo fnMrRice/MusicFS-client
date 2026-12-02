@@ -99,11 +99,11 @@ pub(super) fn show(
                     row(ui, tr("支持的协议"), protocols.join(" · "));
                 }
                 if plugin.plugin.id == "musicfs.resource.local" {
-                    ui.label(tr("额外可读目录"));
+                    ui.label(tr("可读目录"));
                     for id in &reader.location_ids {
                         ui.monospace(id);
                     }
-                    ui.weak(tr("在「配置」中查看和修改额外可读目录与可写目录。"));
+                    ui.weak(tr("在「配置」中查看和修改可读目录与可写目录。"));
                 } else {
                     ui.label(tr("资源位置"));
                     if reader.location_ids.is_empty() {

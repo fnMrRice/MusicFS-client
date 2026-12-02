@@ -1,7 +1,7 @@
 {
   "目录标识": ["Directory ID","目錄識別碼","ディレクトリ ID"],
-  "额外可读目录": ["Additional readable directories","額外可讀目錄","追加の読み取り可能なディレクトリ"],
-  "在「配置」中查看和修改额外可读目录与可写目录。": ["Open Configure to view and edit additional readable and writable folders.","在「設定」中檢視與修改額外可讀目錄與可寫目錄。","「設定」で、追加の読み取り可能なフォルダーと書き込み可能なフォルダーを確認・編集できます。"],
+  "可读目录": ["Readable directories","可讀目錄","読み取り可能なディレクトリ"],
+  "在「配置」中查看和修改可读目录与可写目录。": ["Open Configure to view and edit readable and writable folders.","在「設定」中檢視與修改可讀目錄與可寫目錄。","「設定」で、読み取り可能なフォルダーと書き込み可能なフォルダーを確認・編集できます。"],
   "服务端绝对路径": ["Absolute path on the server","伺服器絕對路徑","サーバー上の絶対パス"],
   "添加目录": ["Add directory","新增目錄","ディレクトリを追加"],
   "目录列表格式无效": ["Invalid directory list","目錄清單格式無效","ディレクトリ一覧の形式が無効です"],
@@ -13,7 +13,7 @@
   "尚未配置资源位置": ["No resource locations configured", "尚未設定資源位置", "リソースの場所は未設定です"],
   "在服务端的 resourceLocations 中配置此插件可读取的位置。": ["Set the locations this plugin can read under resourceLocations in the server configuration.", "在伺服器的 resourceLocations 中設定此外掛程式可讀取的位置。", "このプラグインに読み取りを許可する場所は、サーバー設定の resourceLocations で指定します。"],
   "可从「本地文件读取」授权的本机目录或其他资源插件提供的远程位置选择音乐目录。": ["Choose a music folder from the server's local folders allowed by Local file reader, or from a remote location provided by another resource plugin.", "可從「本機檔案讀取」授權的本機目錄或其他資源外掛程式提供的遠端位置選擇音樂目錄。", "「ローカルファイル読み取り」で許可したサーバー上のフォルダー、または他のリソースプラグインのリモートの場所から音楽フォルダーを選択できます。"],
-  "暂无可选目录。请在「本地文件读取」的「额外可读目录」中添加本机目录，或在服务端的 resourceLocations 中配置远程位置。": ["No folders are available. Add a local folder under Additional readable directories in Local file reader, or configure remote locations in the server's resourceLocations.", "暫無可選目錄。請在「本機檔案讀取」的「額外可讀目錄」中新增本機目錄，或在伺服器的 resourceLocations 中設定遠端位置。", "選択できるフォルダーがありません。「ローカルファイル読み取り」の「追加の読み取り可能なディレクトリ」にローカルフォルダーを追加するか、サーバー設定の resourceLocations にリモートの場所を追加してください。"],
+  "暂无可选目录。请在「本地文件读取」的「可读目录」中添加本机目录，或在服务端的 resourceLocations 中配置远程位置。": ["No folders are available. Add a local folder under Readable directories in Local file reader, or configure remote locations in the server's resourceLocations.", "暫無可選目錄。請在「本機檔案讀取」的「可讀目錄」中新增本機目錄，或在伺服器的 resourceLocations 中設定遠端位置。", "選択できるフォルダーがありません。「ローカルファイル読み取り」の「読み取り可能なディレクトリ」にローカルフォルダーを追加するか、サーバー設定の resourceLocations にリモートの場所を追加してください。"],
   "DSP 缓冲区大小": ["DSP buffer size","DSP 緩衝區大小","DSP バッファーサイズ"],
   "{0} 帧": ["{0} frames","{0} 幀","{0} フレーム"],
   "输出设备": ["Output device","輸出裝置","出力デバイス"],

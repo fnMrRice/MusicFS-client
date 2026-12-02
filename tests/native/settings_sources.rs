@@ -2,6 +2,60 @@ use super::*;
 use crate::ui::settings::sources::api::list;
 use std::time::Duration;
 
+#[path = "http_fixture.rs"]
+mod http_fixture;
+
+#[test]
+fn empty_local_music_picker_explains_local_and_remote_folder_settings() {
+    use super::super::LOCAL_MUSIC_PLUGIN;
+    use musicfs_player_core::Player;
+    use std::time::Instant;
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let server = runtime.block_on(http_fixture::session(|url| match url.path() {
+        "/api/v1/admin/plugin-instances/local-music/directories" => {
+            json!({"revision":"r1","items":[]})
+        }
+        _ => json!({}),
+    }));
+    let activity = server.listen_activity(|| {});
+    let player = Player::new(|_| Err("No playback expected".into())).unwrap();
+    let svc = Services {
+        runtime: runtime.handle(),
+        server: &server,
+        activity: &activity,
+        player: &player,
+    };
+    let config: Config = serde_json::from_value(json!({"revision":"r1","roots":[]})).unwrap();
+    let mut editor = Editor::new(config, Action::Add);
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let frame = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                editor.show(ui, svc, "local-music", LOCAL_MUSIC_PLUGIN);
+            });
+        });
+        let tree = frame.platform_output.accesskit_update.unwrap();
+        let labels: Vec<_> = tree
+            .nodes
+            .iter()
+            .flat_map(|(_, n)| [n.label(), n.value()])
+            .flatten()
+            .collect();
+        if labels.contains(&tr("暂无可选目录。请在「本地文件读取」的「额外可读目录」中添加本机目录，或在服务端的 resourceLocations 中配置远程位置。")) {
+            assert!(labels.contains(&super::super::directory_prompt(LOCAL_MUSIC_PLUGIN)));
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing local and remote folder guidance: {labels:?}"
+        );
+        std::thread::sleep(Duration::from_millis(8));
+    }
+}
+
 #[test]
 fn cd_draft_additions_inherit_scan_and_watch_settings_and_submit_only_the_roots() {
     let config: Config = serde_json::from_value(json!({"revision":"r1","roots":[{"id":"existing","name":"Old"}],
@@ -36,10 +90,16 @@ fn additions_preserve_existing_root_bindings_and_import_defaults() {
     editor
         .selected
         .push(("new".into(), "New".into(), "resource://music/new".into()));
+    editor.selected.push((
+        "discs".into(),
+        "Discs".into(),
+        "local://library/Disc A".into(),
+    ));
     editor.options.max_depth = 3;
     let body = editor.body();
     assert_eq!(body["musicRoots"][0], json!({"id":"old","name":"Original"}));
     assert_eq!(body["musicRoots"][1]["path"], "resource://music/new");
+    assert_eq!(body["musicRoots"][2]["path"], "local://library/Disc A");
     assert_eq!(body["musicRoots"][1]["importDefaults"]["maxDepth"], 3);
     assert_eq!(
         body["importDefaults"]["excludePatterns"],

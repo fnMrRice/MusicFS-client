@@ -148,6 +148,15 @@ fn is_source(v: &Value) -> bool {
 }
 
 pub(super) const CD_ALBUM_PLUGIN: &str = "musicfs.plugin.content.cd_album";
+pub(super) const LOCAL_MUSIC_PLUGIN: &str = "musicfs.plugin.source.localfiles";
+
+pub(super) fn directory_prompt(plugin_id: &str) -> &'static str {
+    tr(match plugin_id {
+        CD_ALBUM_PLUGIN => "请选择「本地文件读取」插件授权的可读目录或其子目录。",
+        LOCAL_MUSIC_PLUGIN => "可从「本地文件读取」授权的本机目录或其他资源插件提供的远程位置选择音乐目录。",
+        _ => "只能选择服务端允许访问的目录或其子目录。这里显示的是服务端的文件夹。",
+    })
+}
 
 fn is_directory_plugin(plugin: &Value) -> bool {
     plugin

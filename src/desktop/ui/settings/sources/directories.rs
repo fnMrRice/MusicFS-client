@@ -142,11 +142,7 @@ impl Editor {
                         if self.cd_draft_enabled == Some(false) {
                             ui.label(tr("此抓轨来源已禁用。可先设置目录，启用来源后再导入专辑。"));
                         }
-                        ui.weak(tr(match plugin_id {
-                            super::CD_ALBUM_PLUGIN => "请选择「本地文件读取」插件授权的可读目录或其子目录。",
-                            "musicfs.plugin.source.localfiles" => "请从资源获取插件提供的位置中选择音乐目录。",
-                            _ => "只能选择服务端允许访问的目录或其子目录。这里显示的是服务端的文件夹。",
-                        }));
+                        ui.weak(super::directory_prompt(plugin_id));
                         self.browser.show(ui,svc,instance,&self.config.roots,&mut self.selected, plugin_id);
                     },
                     Action::Edit(_)=>{ui.label(tr("目录名称")); ui.text_edit_singleline(&mut self.name);},

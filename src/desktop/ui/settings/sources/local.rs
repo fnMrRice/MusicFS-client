@@ -82,11 +82,17 @@ impl Local {
         });
         if plugin_id == super::CD_ALBUM_PLUGIN && text(instance, "runtimeState") == "disabled" {
             ui.weak(tr("此抓轨来源已禁用。可先设置目录，启用来源后再导入专辑。"));
-        } else if !ready && plugin_id != super::CD_ALBUM_PLUGIN {
-            ui.weak(tr("本地音乐来源尚未就绪，请先在插件设置中启用并检查状态。"));
+        } else if !ready
+            && plugin_id != super::CD_ALBUM_PLUGIN
+            && text(instance, "runtimeState") != "pending_configuration"
+        {
+            ui.weak(tr("音乐来源尚未就绪，请在插件管理中检查实例状态。"));
         }
         if config.roots.is_empty() {
             ui.weak(tr("暂无已添加目录"));
+            if plugin_id == super::LOCAL_MUSIC_PLUGIN {
+                ui.weak(super::directory_prompt(plugin_id));
+            }
         }
         for root in &config.roots {
             ui.push_id(&root.id, |ui| {

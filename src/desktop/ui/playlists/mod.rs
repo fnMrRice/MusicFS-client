@@ -260,7 +260,7 @@ impl SignedUi {
         self.playlist_operations(ui, svc);
         match self.playlists.tab {
             Tab::Local => match self.local_playlists.list(ui, &self.lists) {
-                Some(LocalAction::Open(id)) => self.navigate(Screen::Playlist(id)),
+                Some(LocalAction::Open(screen)) => self.navigate(screen),
                 Some(LocalAction::Refresh) => {
                     self.lists = Pages::default();
                     ui.ctx().request_repaint();

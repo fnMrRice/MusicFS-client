@@ -4,10 +4,11 @@ use crate::{
     ui::{
         card_grid,
         data::{Pages, Services},
+        navigation::Screen,
         style,
     },
 };
-use eframe::egui::{self, FontId, Rect, RichText, Stroke, StrokeKind};
+use eframe::egui::{self, FontId, Rect, Stroke, StrokeKind};
 use musicfs_server_adapter::Playlist;
 
 mod editor;
@@ -26,7 +27,7 @@ pub(crate) struct LocalPlaylists {
 }
 
 pub(crate) enum LocalAction {
-    Open(String),
+    Open(Screen),
     More,
     Refresh,
 }
@@ -42,15 +43,17 @@ impl LocalPlaylists {
             if style::primary(ui, tr("新建歌单"), true).clicked() {
                 self.editor = Some(Editor::new(None));
             }
-            if !lists.items.is_empty() {
-                let count = lists.items.len().to_string();
-                let label = if lists.next.is_some() {
-                    tr("已加载 {0} 个歌单")
-                } else {
-                    tr("{0} 个歌单")
-                };
-                ui.weak(label.replace("{0}", &count));
-            }
+            let count = (1 + lists.items.len()).to_string();
+            let label = if lists.started
+                && !lists.busy()
+                && lists.error.is_none()
+                && lists.next.is_none()
+            {
+                tr("{0} 个歌单")
+            } else {
+                tr("已加载 {0} 个歌单")
+            };
+            ui.weak(label.replace("{0}", &count));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icons::button(ui, "refresh", tr("刷新"), 34., 18.).clicked() {
                     action = Some(LocalAction::Refresh);
@@ -62,38 +65,8 @@ impl LocalPlaylists {
             .id_salt("personal-playlists")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                if lists.items.is_empty()
-                    && lists.error.is_none()
-                    && !lists.busy()
-                    && lists.started
-                    && lists.next.is_none()
-                {
-                    let dark = ui.visuals().dark_mode;
-                    egui::Frame::new()
-                        .fill(style::surface(dark))
-                        .stroke(Stroke::new(1_f32, style::line(dark)))
-                        .corner_radius(10)
-                        .inner_margin(24)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.vertical_centered(|ui| {
-                                ui.add_space(12.);
-                                let (rect, _) = ui.allocate_exact_size(
-                                    egui::Vec2::splat(48.),
-                                    egui::Sense::hover(),
-                                );
-                                mark(ui, rect);
-                                ui.add_space(6.);
-                                ui.label(
-                                    RichText::new(tr("还没有个人歌单")).font(style::bold(ui, 18.)),
-                                );
-                                ui.weak(tr("新建歌单后，可从曲目列表添加歌曲。"));
-                                ui.add_space(12.);
-                            });
-                        });
-                }
-                if let Some(id) = cards(ui, &lists.items) {
-                    action = Some(LocalAction::Open(id));
+                if let Some(screen) = cards(ui, &lists.items) {
+                    action = Some(LocalAction::Open(screen));
                 }
                 if let Some(error) = &lists.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
@@ -145,29 +118,34 @@ impl LocalPlaylists {
     }
 }
 
-fn mark(ui: &egui::Ui, rect: Rect) {
-    ui.painter().rect_filled(rect, 9, style::accent_soft(ui));
-    icons::paint(
-        ui,
-        "queue",
-        rect.shrink(rect.width() * 0.24),
-        style::accent(ui),
-    );
-}
-
-fn cards(ui: &mut egui::Ui, items: &[Playlist]) -> Option<String> {
+fn cards(ui: &mut egui::Ui, items: &[Playlist]) -> Option<Screen> {
     let width = ui.available_width();
     let gap = ui.spacing().item_spacing.x;
     let cols = ((width + gap) / (254. + gap)).floor().clamp(1., 4.) as usize;
     let cell = egui::vec2(((width + gap) / cols as f32 - gap).max(1.), 82.);
     let mut chosen = None;
-    card_grid(ui, items.len(), cols, cell, |ui, index, rect, response| {
-        let playlist = &items[index];
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &playlist.name)
-        });
+    let count = 1 + items.len();
+    card_grid(ui, count, cols, cell, |ui, index, rect, response| {
+        let playlist = index.checked_sub(1).map(|i| &items[i]);
+        let (name, icon, status) = match playlist {
+            None => (Screen::Favorites.label(), "heart", tr("默认歌单")),
+            Some(playlist) => {
+                let status = if playlist.snapshot_revision == 0 {
+                    tr("尚未发布")
+                } else if playlist.stale {
+                    tr("有待发布的更改")
+                } else {
+                    tr("已发布")
+                };
+                (playlist.name.as_str(), "queue", status)
+            }
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
         if response.clicked() {
-            chosen = Some(playlist.id.clone());
+            chosen = Some(match playlist {
+                None => Screen::Favorites,
+                Some(playlist) => Screen::Playlist(playlist.id.clone()),
+            });
         }
         if !ui.is_rect_visible(rect) {
             return;
@@ -187,11 +165,17 @@ fn cards(ui: &mut egui::Ui, items: &[Playlist]) -> Option<String> {
             .rect(rect, 9, fill, Stroke::new(1_f32, edge), StrokeKind::Inside);
         let inside = rect.shrink(13.);
         let tile = Rect::from_min_size(inside.left_top(), egui::Vec2::splat(inside.height()));
-        mark(ui, tile);
+        ui.painter().rect_filled(tile, 9, style::accent_soft(ui));
+        icons::paint(
+            ui,
+            icon,
+            tile.shrink(tile.width() * 0.24),
+            style::accent(ui),
+        );
         let x = tile.right() + 12.;
         let color = style::text(dark);
         let mut title = egui::text::LayoutJob::simple(
-            playlist.name.clone(),
+            name.to_owned(),
             style::bold(ui, 15.),
             color,
             (inside.right() - x).max(1.),
@@ -200,13 +184,6 @@ fn cards(ui: &mut egui::Ui, items: &[Playlist]) -> Option<String> {
         let title = ui.fonts(|f| f.layout_job(title));
         let painter = ui.painter_at(inside);
         painter.galley(egui::pos2(x, inside.top() + 6.), title, color);
-        let status = if playlist.snapshot_revision == 0 {
-            tr("尚未发布")
-        } else if playlist.stale {
-            tr("有待发布的更改")
-        } else {
-            tr("已发布")
-        };
         painter.text(
             egui::pos2(x, inside.bottom() - 6.),
             egui::Align2::LEFT_BOTTOM,
@@ -216,7 +193,7 @@ fn cards(ui: &mut egui::Ui, items: &[Playlist]) -> Option<String> {
         );
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(&playlist.name);
+            .on_hover_text(name);
     });
     chosen
 }

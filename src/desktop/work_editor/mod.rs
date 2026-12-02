@@ -73,8 +73,8 @@ impl WorkEditor {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> Option<EditorEvent> {
         let dialog = self.dialog.as_mut()?;
-        if dialog.search.is_some() {
-            let outcome = dialog.show_search(ui, svc)?;
+        if let Some(search) = &mut dialog.search {
+            let outcome = search.show(ui.ctx(), svc, &mut dialog.data, dialog.original.as_ref())?;
             dialog.search = None;
             let event = match outcome {
                 search::Outcome::Applied => {
@@ -112,34 +112,6 @@ impl Dialog {
             save: None,
             error: None,
         }
-    }
-    fn show_search(&mut self, ui: &egui::Ui, svc: Services<'_>) -> Option<search::Outcome> {
-        let search = self.search.as_mut()?;
-        let modal = egui::Modal::new(egui::Id::new("work-metadata-search"))
-            .frame(egui::Frame::popup(ui.style()))
-            .show(ui.ctx(), |ui| {
-                ui.set_width((ui.ctx().screen_rect().width() - 48.).clamp(180., 520.));
-                ui.heading(if self.original.is_some() {
-                    tr("搜索在线资料")
-                } else {
-                    tr("搜索专辑信息")
-                });
-                egui::ScrollArea::vertical()
-                    .id_salt("work-metadata-search-body")
-                    .max_height((ui.ctx().screen_rect().height() - 100.).max(100.))
-                    .show(ui, |ui| {
-                        search.show(ui, svc, &mut self.data, self.original.as_ref())
-                    })
-                    .inner
-            });
-        if modal.inner.is_none() && modal.should_close() && !search.saving() {
-            return Some(if search.unconfirmed() {
-                search::Outcome::Applied
-            } else {
-                search::Outcome::Back
-            });
-        }
-        modal.inner
     }
     fn saved(&self, id: &str) -> EditorEvent {
         EditorEvent::Saved {

@@ -1,3 +1,6 @@
+mod form;
+mod results;
+
 use super::cover::Preview;
 use crate::{
     browse::resource::Resource,
@@ -10,7 +13,9 @@ use musicfs_server_adapter::{
     Work,
 };
 use std::collections::HashMap;
-use uuid::Uuid;
+
+const FOOTER_PADDING: i8 = 12;
+const BUTTON_HEIGHT: f32 = 36.;
 
 pub(super) enum Outcome {
     Back,
@@ -53,12 +58,6 @@ impl Search {
             external: String::new(),
             pictures: Default::default(),
         }
-    }
-    pub fn saving(&self) -> bool {
-        self.writing.busy()
-    }
-    pub fn unconfirmed(&self) -> bool {
-        self.pending.is_some()
     }
     fn set_source(&mut self, source: &CdScraper, data: &CdAlbumInput) {
         self.selected.clone_from(&source.plugin_id);
@@ -112,9 +111,51 @@ impl Search {
                 .await
         });
     }
+    fn current_source(&self) -> Option<&CdScraper> {
+        self.sources
+            .value
+            .as_ref()?
+            .iter()
+            .find(|s| s.plugin_id == self.selected)
+    }
+
+    fn load_sources(&mut self, ctx: &egui::Context, svc: Services<'_>) {
+        let server = svc.server.clone();
+        self.sources
+            .start(ctx, svc.runtime, async move { server.cd_scrapers().await });
+    }
+
+    fn poll_sources(&mut self, data: &CdAlbumInput) {
+        if !self.sources.poll() {
+            return;
+        }
+        let sources = self.sources.value.as_deref().unwrap_or_default();
+        let first = sources
+            .iter()
+            .find(|s| {
+                s.available
+                    && s.fields.contains(&self.field)
+                    && data
+                        .external_ids
+                        .iter()
+                        .any(|id| Some(&id.namespace) == s.external_id_namespace.as_ref())
+            })
+            .or_else(|| {
+                sources
+                    .iter()
+                    .find(|s| s.available && !s.requires_disc_toc && s.fields.contains(&self.field))
+            })
+            .or_else(|| sources.iter().find(|s| s.available))
+            .or(sources.first())
+            .cloned();
+        if let Some(first) = first {
+            self.set_source(&first, data);
+        }
+    }
+
     pub fn show(
         &mut self,
-        ui: &mut egui::Ui,
+        ctx: &egui::Context,
         svc: Services<'_>,
         data: &mut CdAlbumInput,
         existing: Option<&Work>,
@@ -122,260 +163,189 @@ impl Search {
         if self.writing.poll() {
             return Some(Outcome::Applied);
         }
-        if let Some(work) = existing.filter(|_| self.pending.is_some()) {
-            if self.writing.busy() {
-                ui.spinner();
-                ui.label(tr("正在保存…"));
-                return None;
-            }
-            if let Some(error) = &self.writing.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-                let conflict = error.contains("HTTP 409") || error.contains("HTTP 410");
-                if conflict {
-                    if style::button(ui, tr("刷新资料")).clicked() {
-                        return Some(Outcome::Applied);
-                    }
-                } else if !error.contains("HTTP 4") {
-                    if style::button(ui, tr("重试确认保存")).clicked() {
-                        self.apply(ui, svc, work);
-                    }
-                } else {
-                    self.pending = None;
-                    self.results = Default::default();
-                }
-            }
-            if self.pending.is_some() {
-                if style::button(ui, tr("关闭")).clicked() {
-                    return Some(Outcome::Applied);
-                }
-                return None;
-            }
+        if self.pending.is_some()
+            && self.writing.error.as_ref().is_some_and(|e| {
+                e.contains("HTTP 4") && !e.contains("HTTP 409") && !e.contains("HTTP 410")
+            })
+        {
+            self.pending = None;
+            self.results = Default::default();
+            self.pictures.clear();
         }
+        let opening = !self.sources.started;
+        if opening {
+            self.load_sources(ctx, svc);
+        }
+        self.poll_sources(data);
+        let received = self.results.poll();
+
+        let frame = egui::Frame::window(&ctx.style()).inner_margin(0);
+        let room = ctx.screen_rect().shrink(12.).size() - frame.total_margin().sum();
+        let modal = egui::Modal::new(egui::Id::new("work-metadata-search"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width(room.x.clamp(1., 580.));
+                ui.spacing_mut().item_spacing.y = 0.;
+                let header = form::header(ui, existing.is_some(), &data.title);
+                ui.add(egui::Separator::default().spacing(1.));
+                let footer_height = BUTTON_HEIGHT + 2. * f32::from(FOOTER_PADDING);
+                let body_height = (room.y - header.height() - footer_height - 2.).clamp(1., 460.);
+                // 加载来源时内容很短，滚动区的可用高度应随窗口计算，不能沿用上一帧的弹窗高度。
+                let mut scroll = egui::ScrollArea::vertical()
+                    .id_salt(("metadata-search-body", self.has_matches()))
+                    .auto_shrink([false, true])
+                    .min_scrolled_height(body_height)
+                    .max_height(body_height);
+                if opening || received {
+                    scroll = scroll.vertical_scroll_offset(0.);
+                }
+                let outcome = scroll
+                    .show(ui, |ui| {
+                        egui::Frame::new()
+                            .inner_margin(egui::Margin::symmetric(22, 16))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.spacing_mut().item_spacing = egui::vec2(14., 6.);
+                                self.body(ui, svc, data, existing)
+                            })
+                            .inner
+                    })
+                    .inner;
+                ui.add(egui::Separator::default().spacing(1.));
+                let radius = ui.visuals().window_corner_radius;
+                let footer = egui::Frame::new()
+                    .fill(style::sidebar(ui.visuals().dark_mode))
+                    .corner_radius(egui::CornerRadius {
+                        nw: 0,
+                        ne: 0,
+                        ..radius
+                    })
+                    .inner_margin(egui::Margin::symmetric(22, FOOTER_PADDING))
+                    .show(ui, |ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(ui.available_width(), BUTTON_HEIGHT),
+                            egui::Layout::right_to_left(egui::Align::Center),
+                            |ui| self.footer(ui, svc, existing),
+                        )
+                        .inner
+                    })
+                    .inner;
+                outcome.or(footer)
+            });
+        if modal.inner.is_none() && modal.should_close() && !self.writing.busy() {
+            Some(self.leave())
+        } else {
+            modal.inner
+        }
+    }
+
+    fn has_matches(&self) -> bool {
+        self.results
+            .value
+            .as_ref()
+            .is_some_and(|list| !list.is_empty())
+    }
+
+    fn body(
+        &mut self,
+        ui: &mut egui::Ui,
+        svc: Services<'_>,
+        data: &mut CdAlbumInput,
+        existing: Option<&Work>,
+    ) -> Option<Outcome> {
         if let Some(error) = &self.writing.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        let loaded = self.sources.poll();
-        if !self.sources.started || self.sources.status(ui, tr("正在读取资料来源…")) {
-            let server = svc.server.clone();
-            self.sources.start(
-                ui.ctx(),
-                svc.runtime,
-                async move { server.cd_scrapers().await },
-            );
+        if self.writing.busy() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr("正在保存…"));
+            });
         }
-        if loaded {
-            let sources = self.sources.value.as_deref().unwrap_or_default();
-            let first = sources
-                .iter()
-                .find(|s| {
-                    s.available
-                        && s.fields.contains(&self.field)
-                        && data
-                            .external_ids
-                            .iter()
-                            .any(|id| Some(&id.namespace) == s.external_id_namespace.as_ref())
-                })
-                .or_else(|| {
-                    sources.iter().find(|s| {
-                        s.available && !s.requires_disc_toc && s.fields.contains(&self.field)
-                    })
-                })
-                .or_else(|| sources.iter().find(|s| s.available))
-                .or(sources.first())
-                .cloned();
-            if let Some(first) = first {
-                self.set_source(&first, data);
+        if self.pending.is_some() {
+            return None;
+        }
+        if self.sources.status(ui, tr("正在读取资料来源…")) {
+            self.load_sources(ui.ctx(), svc);
+        }
+        let Some(source) = self.current_source().cloned() else {
+            if self.sources.value.is_some() {
+                ui.weak(tr("暂无在线刮削插件。"));
             }
+            return None;
+        };
+        if self.has_matches() {
+            return self.candidates(ui, svc, &source, data, existing);
         }
-        self.results.poll();
-        let sources = self.sources.value.as_deref().unwrap_or_default();
-        if let Some(source) = sources
-            .iter()
-            .find(|s| s.plugin_id == self.selected)
-            .cloned()
+        let submit = self.form(ui, &source, data);
+        if (submit && self.can_query(&source)) || self.results.status(ui, tr("正在查询资料…"))
         {
-            let mut new_source = None;
-            egui::ComboBox::from_label(tr("资料来源"))
-                .selected_text(&source.name)
-                .show_ui(ui, |ui| {
-                    for item in sources {
-                        if ui
-                            .selectable_label(self.selected == item.plugin_id, &item.name)
-                            .clicked()
-                        {
-                            new_source = Some(item.clone());
-                        }
-                    }
-                });
-            if let Some(next) = new_source {
-                self.set_source(&next, data);
-                ui.ctx().request_repaint();
-                return None;
-            }
-            let mut changed = false;
-            egui::ComboBox::from_label(tr("刮削内容"))
-                .selected_text(field_name(&self.field))
-                .show_ui(ui, |ui| {
-                    for field in &source.fields {
-                        changed |= ui
-                            .selectable_value(&mut self.field, field.clone(), field_name(field))
-                            .changed();
-                    }
-                });
-            if source.requires_disc_toc {
-                let label = ui.label(tr("光盘目录（TOC）"));
-                changed |= ui
-                    .add(
-                        egui::TextEdit::singleline(&mut self.toc)
-                            .hint_text("0:14920:32845")
-                            .char_limit(1024),
-                    )
-                    .labelled_by(label.id)
-                    .changed();
-                ui.weak(tr("按顺序用冒号分隔各轨起始扇区和结束扇区的下一扇区。"));
-            } else if !source.requires_external_id {
-                let label = ui.label(tr("标题或关键词"));
-                changed |= ui
-                    .add(egui::TextEdit::singleline(&mut self.title).char_limit(256))
-                    .labelled_by(label.id)
-                    .changed();
-            }
-            let gd3 = source.external_id_namespace.as_deref() == Some("gd3");
-            if !source.requires_disc_toc || gd3 || source.requires_external_id {
-                let label = ui.label(if gd3 {
-                    tr("GD3 发行编号（可选）")
-                } else {
-                    tr("来源编号")
-                });
-                changed |= ui
-                    .add(egui::TextEdit::singleline(&mut self.external).char_limit(256))
-                    .labelled_by(label.id)
-                    .changed();
-            }
-            if gd3 {
-                ui.weak(tr("读取完整发行资料可能扣除 GD3 账号的查询额度。"));
-            }
-            if changed {
-                self.results = Default::default();
-                self.pictures.clear();
-            }
-            let valid = (!source.requires_external_id || !self.external.trim().is_empty())
-                && if source.requires_disc_toc {
-                    !self.toc.trim().is_empty()
-                } else {
-                    !self.title.trim().is_empty() || !self.external.trim().is_empty()
-                };
-            if !source.available {
-                ui.weak(tr("此来源当前不可用，请检查服务端配置。"));
-            }
-            if ui
-                .add_enabled(
-                    valid && source.available && !self.results.busy(),
-                    egui::Button::new(tr("搜索")),
-                )
-                .clicked()
-            {
-                self.query(ui, svc, &source);
-            }
-            if self.results.status(ui, tr("正在查询资料…")) {
-                self.query(ui, svc, &source);
-            }
-            if let Some(list) = &self.results.value {
-                if list.is_empty() {
-                    ui.weak(tr("没有匹配的资料。"));
-                }
-                let mut choose = None;
-                let mut full = None;
-                for (i, item) in list.iter().enumerate() {
-                    egui::CollapsingHeader::new(format!("{} · {}", item.title, item.id))
-                        .id_salt(("candidate", &item.candidate_token))
-                        .default_open(i == 0)
-                        .show(ui, |ui| {
-                            for value in [&item.album, &item.artist, &item.description] {
-                                if !value.is_empty() {
-                                    ui.label(value);
-                                }
-                            }
-                            if let Some(url) = item
-                                .image_url
-                                .as_deref()
-                                .filter(|url| url.starts_with("https://"))
-                            {
-                                self.pictures.entry(url.to_owned()).or_default().show(
-                                    ui,
-                                    svc,
-                                    Some(url),
-                                );
-                            }
-                            for track in &item.tracks {
-                                let mut parts = Vec::new();
-                                if let Some(n) = track.number {
-                                    parts.push(
-                                        track
-                                            .disc
-                                            .map_or(n.to_string(), |disc| format!("{disc}.{n}")),
-                                    );
-                                }
-                                parts.push(track.title.clone());
-                                if !track.artist.is_empty() {
-                                    parts.push(track.artist.clone());
-                                }
-                                ui.label(parts.join(" · "));
-                            }
-                            if gd3
-                                && item.tracks.is_empty()
-                                && self.external != item.id
-                                && style::button(ui, tr("读取此发行的完整资料")).clicked()
-                            {
-                                full = Some(item.id.clone());
-                            }
-                            let has_value = self.field != "artwork"
-                                || item
-                                    .image_url
-                                    .as_ref()
-                                    .is_some_and(|url| url.starts_with("https://"));
-                            if ui
-                                .add_enabled(
-                                    has_value,
-                                    egui::Button::new(if existing.is_some() {
-                                        tr("选用这项资料")
-                                    } else {
-                                        tr("填入专辑")
-                                    }),
-                                )
-                                .clicked()
-                            {
-                                choose = Some(item.clone());
-                            }
-                        });
-                }
-                if let Some(id) = full {
-                    self.external = id;
-                    self.query(ui, svc, &source);
-                }
-                if let Some(item) = choose {
-                    if let Some(work) = existing {
-                        self.pending = Some((item, Uuid::new_v4().to_string()));
-                        self.apply(ui, svc, work);
-                    } else {
-                        data.apply_candidate(
-                            &self.field,
-                            &item,
-                            source.requires_disc_toc.then_some(self.toc.as_str()),
-                        );
-                        return Some(Outcome::Back);
-                    }
-                }
-            }
-        } else if self.sources.value.is_some() {
-            ui.weak(tr("暂无在线刮削插件。"));
+            self.query(ui, svc, &source);
         }
-        if ui
-            .add_enabled(!self.saving(), egui::Button::new(tr("取消")))
-            .clicked()
-        {
-            return Some(Outcome::Back);
+        if self.results.value.as_ref().is_some_and(Vec::is_empty) {
+            ui.add_space(6.);
+            ui.label(tr("没有匹配的资料。"));
         }
         None
+    }
+
+    fn leave(&self) -> Outcome {
+        if self.pending.is_some() {
+            Outcome::Applied
+        } else {
+            Outcome::Back
+        }
+    }
+
+    fn footer(
+        &mut self,
+        ui: &mut egui::Ui,
+        svc: Services<'_>,
+        existing: Option<&Work>,
+    ) -> Option<Outcome> {
+        if self.pending.is_some() {
+            if let (Some(error), Some(work)) = (&self.writing.error, existing) {
+                if error.contains("HTTP 409") || error.contains("HTTP 410") {
+                    if style::primary(ui, tr("刷新资料"), true).clicked() {
+                        return Some(Outcome::Applied);
+                    }
+                } else if style::primary(ui, tr("重试确认保存"), true).clicked() {
+                    self.apply(ui, svc, work);
+                }
+            }
+        } else if self.has_matches() {
+            if style::button(ui, tr("修改搜索条件")).clicked() {
+                self.results = Default::default();
+                self.pictures.clear();
+                ui.ctx().request_repaint();
+            }
+        } else {
+            let source = self.current_source().filter(|s| self.can_query(s)).cloned();
+            if style::primary(ui, tr("搜索"), source.is_some()).clicked() {
+                if let Some(source) = source {
+                    self.query(ui, svc, &source);
+                }
+            }
+        }
+        let close = if self.pending.is_some() {
+            tr("关闭")
+        } else {
+            tr("取消")
+        };
+        let button = egui::Button::new(close).min_size(egui::vec2(72., BUTTON_HEIGHT));
+        style::add_button(ui, !self.writing.busy(), button)
+            .clicked()
+            .then(|| self.leave())
+    }
+
+    fn can_query(&self, source: &CdScraper) -> bool {
+        source.available
+            && !self.results.busy()
+            && (!source.requires_external_id || !self.external.trim().is_empty())
+            && if source.requires_disc_toc {
+                !self.toc.trim().is_empty()
+            } else {
+                !self.title.trim().is_empty() || !self.external.trim().is_empty()
+            }
     }
 }

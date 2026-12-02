@@ -40,6 +40,82 @@ fn control<'a>(tree: &'a TreeUpdate, label: &str) -> &'a (NodeId, Node) {
         .unwrap_or_else(|| panic!("Missing control: {label}"))
 }
 
+fn directory_frame(
+    ctx: &egui::Context,
+    editor: &mut Editor,
+    click: Option<NodeId>,
+) -> (TreeUpdate, DialogAction) {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(760., 900.),
+        )),
+        ..Default::default()
+    };
+    if let Some(target) = click {
+        input
+            .events
+            .push(egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Click,
+                target,
+                data: None,
+            }));
+    }
+    let mut action = DialogAction::None;
+    let output = ctx.run(input, |ctx| {
+        let result = editor.dialog(ctx);
+        if !matches!(result, DialogAction::None) {
+            action = result;
+        }
+    });
+    (output.platform_output.accesskit_update.unwrap(), action)
+}
+
+#[test]
+fn directory_dialog_displays_lists_and_submits_only_completed_rows() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let mut editor = Editor::new("test.files", "Local files");
+    let write = json!([{"id":"export","path":"/mnt/export"}]);
+    let fields: Vec<_> = ["readRoots", "writeRoots"]
+        .iter()
+        .map(|key| {
+            json!({
+                "key":key,"type":"directoryList","label":key,"defaultValue":[]
+            })
+        })
+        .collect();
+    editor.apply(
+        serde_json::from_value(json!({
+            "pluginId":"test.files","revision":2,
+            "schema":{"title":"Directory access","revision":"roots","actions":[],"fields":fields},
+            "values":{"readRoots":[{"id":"library","path":"/mnt/music"}],"writeRoots":write}
+        }))
+        .unwrap(),
+    );
+    directory_frame(&ctx, &mut editor, None);
+    let (tree, _) = directory_frame(&ctx, &mut editor, None);
+    for value in ["library", "/mnt/music", "export", "/mnt/export"] {
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.role() == Role::TextInput && node.value() == Some(value)),
+            "{value}"
+        );
+    }
+    directory_frame(&ctx, &mut editor, Some(control(&tree, tr("移除")).0));
+    let (tree, _) = directory_frame(&ctx, &mut editor, None);
+    let (_, DialogAction::Submit(Submission::Save(body))) =
+        directory_frame(&ctx, &mut editor, Some(control(&tree, tr("保存设置")).0))
+    else {
+        panic!("Expected to save the edited directories");
+    };
+    assert_eq!(body["values"], json!({"readRoots":[],"writeRoots":write}));
+    directory_frame(&ctx, &mut editor, Some(control(&tree, tr("添加目录")).0));
+    let (tree, _) = directory_frame(&ctx, &mut editor, None);
+    assert!(control(&tree, tr("保存设置")).1.is_disabled());
+}
+
 #[test]
 fn long_plugin_forms_keep_cancel_and_save_visible_and_submit_edits() {
     for size in [egui::vec2(660., 500.), egui::vec2(1180., 800.)] {

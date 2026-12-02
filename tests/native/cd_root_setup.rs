@@ -19,7 +19,7 @@ fn choosing_a_disabled_cd_instance_opens_its_authorized_roots_without_a_scan() {
             seen.lock().unwrap().push(path.to_owned());
         }
         match path {
-            "/api/v1/admin/plugins" => json!({"items":[{"pluginId":CD_ALBUM_PLUGIN,"configuredEnabled":true,"instances":[
+            "/api/v1/admin/plugins" => json!({"items":[{"plugin":{"id":CD_ALBUM_PLUGIN},"configuredEnabled":true,"instances":[
                 {"instanceId":"cd-a","name":"Music A","configuredEnabled":true},{"instanceId":"cd-b","name":"Music B","configuredEnabled":false}
             ]}]}),
             "/api/v1/admin/plugin-instances/cd-b/configuration" => json!({"revision":"r1","roots":[]}),

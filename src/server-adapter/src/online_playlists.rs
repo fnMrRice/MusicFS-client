@@ -34,12 +34,14 @@ struct Capability {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PluginIdentity {
+    pub id: String,
+    pub execution: String,
     pub name: BTreeMap<String, String>,
     #[serde(default)]
     pub description: BTreeMap<String, String>,
     #[serde(default)]
     pub features: Vec<String>,
-    #[serde(default, rename = "type")]
+    #[serde(rename = "type")]
     pub types: Vec<String>,
 }
 
@@ -65,12 +67,9 @@ impl PluginIdentity {
 
 impl OnlineSource {
     pub fn is_music_source(&self) -> bool {
-        self.supports("playlist.list")
-            || self.supports("playlist.observe")
-            || self
-                .plugin
-                .as_ref()
-                .is_some_and(|p| p.features.iter().any(|f| f == "music-source"))
+        self.plugin
+            .as_ref()
+            .is_some_and(|p| p.types.iter().any(|t| t == "music-source"))
     }
     pub fn label(&self, languages: &[&str]) -> String {
         let Some(plugin) = &self.plugin else {
@@ -185,7 +184,7 @@ mod tests {
         let source: OnlineSource = serde_json::from_value(json!({
             "instanceId": "netease", "name":"Listener", "accountId":"current",
             "availability":"available", "authentication":"account",
-            "plugin":{"name":{"common":"NetEase","zh_CN":"网易云音乐"}},
+            "plugin":{"id":"musicfs.plugin.source.netease","execution":"native","type":["music-source"],"name":{"common":"NetEase","zh_CN":"网易云音乐"}},
             "capabilities":[{"name":"playlist.observe","supported":true}]
         }))
         .unwrap();

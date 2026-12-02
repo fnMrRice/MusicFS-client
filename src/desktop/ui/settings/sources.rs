@@ -116,7 +116,7 @@ impl Sources {
                         provider,
                         open,
                         refresh,
-                        text(plugin, "pluginId"),
+                        text(&plugin["plugin"], "id"),
                     );
                     ui.separator();
                 });
@@ -142,18 +142,16 @@ impl Sources {
     }
 }
 fn is_source(v: &Value) -> bool {
-    v["plugin"].is_null()
-        || v.pointer("/plugin/features")
-            .and_then(Value::as_array)
-            .is_some_and(|features| features.iter().any(|f| f == "music-source"))
+    v.pointer("/plugin/type")
+        .and_then(Value::as_array)
+        .is_some_and(|types| types.iter().any(|t| t == "music-source"))
 }
 
 pub(super) const CD_ALBUM_PLUGIN: &str = "musicfs.plugin.content.cd_album";
 
 fn is_directory_plugin(plugin: &Value) -> bool {
-    text(plugin, "pluginId") == "musicfs.plugin.source.localfiles"
-        || plugin
-            .pointer("/plugin/features")
-            .and_then(Value::as_array)
-            .is_some_and(|items| items.iter().any(|item| item == "directory-source"))
+    plugin
+        .pointer("/plugin/features")
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.iter().any(|item| item == "directory-source"))
 }

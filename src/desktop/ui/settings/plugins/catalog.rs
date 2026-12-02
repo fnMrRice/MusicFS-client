@@ -34,14 +34,11 @@ pub(super) struct MissingPermission {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Plugin {
-    pub plugin_id: String,
-    pub plugin: Option<PluginIdentity>,
+    pub plugin: PluginIdentity,
     #[serde(default)]
     pub missing_permissions: Vec<MissingPermission>,
     pub version: String,
     pub instances: Vec<Instance>,
-    #[serde(default)]
-    pub role: String,
     pub display_count: Option<Count>,
     pub supports_multiple_instances: bool,
     pub configured_enabled: bool,
@@ -52,7 +49,6 @@ pub(super) struct Plugin {
     pub settings_available: bool,
     pub storage: Option<Storage>,
     pub builtin: Option<Builtin>,
-    pub execution: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -109,54 +105,35 @@ pub(super) struct OnlineInstance {
 
 impl Plugin {
     pub fn name(&self) -> &str {
-        self.plugin
-            .as_ref()
-            .map_or(crate::i18n::tr("未知来源"), |p| {
-                p.label(crate::i18n::language_tags())
-            })
+        self.plugin.label(crate::i18n::language_tags())
     }
 
     pub fn purposes(&self) -> BTreeSet<&str> {
-        let mut result: BTreeSet<_> = self
-            .plugin
-            .iter()
-            .flat_map(|p| p.types.iter().chain(&p.features))
-            .map(String::as_str)
-            .collect();
-        if self.role == "scraper" || self.instances.iter().any(|p| p.role == "scraper") {
-            result.insert("scraper");
-        }
-        if result.is_empty() {
-            result.insert("");
-        }
-        result
+        self.plugin.types.iter().map(String::as_str).collect()
     }
 
     pub fn matches(&self, purposes: &BTreeSet<String>, text: &str) -> bool {
         (purposes.is_empty() || self.purposes().iter().any(|p| purposes.contains(*p)))
-            && (self.plugin_id.to_lowercase().contains(text)
+            && (self.plugin.id.to_lowercase().contains(text)
                 || self
                     .plugin
-                    .iter()
-                    .any(|p| p.name.values().any(|s| s.to_lowercase().contains(text))))
+                    .name
+                    .values()
+                    .any(|s| s.to_lowercase().contains(text)))
     }
 }
 
 pub(super) fn purpose(value: &str) -> &str {
     match value {
-        "" => "未分类",
         "music-source" => "音乐源",
-        "directory-source" => "目录来源",
         "content-type" => "内容类型",
         "resource-acquisition" => "资源获取",
         "audio-codec" => "音频编解码",
-        "audio-processing" => "音频处理",
+        "audio-dsp" => "音频处理",
         "audio-analysis" => "音频分析",
         "metadata" => "元数据",
         "scraper" => "刮削插件",
         "database" => "数据库",
-        "audio-decryption" => "音频解密",
-        "decode" => "音频解码",
         other => other,
     }
 }

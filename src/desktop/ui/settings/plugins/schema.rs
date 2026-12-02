@@ -1,3 +1,5 @@
+mod directories;
+
 use super::catalog::{localized, Translations};
 use crate::{
     i18n::tr,
@@ -164,6 +166,7 @@ impl Field {
             widgets.inactive.bg_stroke = egui::Stroke::new(1_f32, border);
             widgets.hovered.bg_stroke = egui::Stroke::new(1_f32, style::muted(dark));
             match self.kind.as_str() {
+                "directoryList" => directories::show(ui, value, self.read_only),
                 "text" | "number" => {
                     let response = ui.add(
                         egui::TextEdit::singleline(value)
@@ -222,6 +225,7 @@ impl Field {
 
     fn value(&self, raw: &str) -> Option<Value> {
         match self.kind.as_str() {
+            "directoryList" => directories::value(raw),
             "checkbox" => raw.parse().ok().map(Value::Bool),
             "text"
                 if (!self.required || !raw.trim().is_empty())

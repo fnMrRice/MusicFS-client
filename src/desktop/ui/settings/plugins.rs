@@ -61,8 +61,10 @@ impl Plugins {
             .flat_map(|s| s.items.iter())
             .flat_map(|p| p.purposes())
             .map(str::to_string)
-            .chain(self.purposes.iter().cloned())
             .collect();
+        if self.list.data.is_some() {
+            self.purposes.retain(|selected| options.contains(selected));
+        }
         ui.horizontal_wrapped(|ui| {
             ui.strong(tr("插件类型")).on_hover_text(tr(
                 "可多选；按住 Shift 点击可仅选择该类型；未选择时显示全部。",
@@ -110,28 +112,28 @@ impl Plugins {
                 .filter(|p| p.matches(&self.purposes, &query))
             {
                 visible = true;
-                let mut expanded = self.expanded.contains(&p.plugin_id);
+                let mut expanded = self.expanded.contains(&p.plugin.id);
                 let writable = snapshot.writable && !self.list.busy() && !self.switches.busy();
                 let command = ui
-                    .push_id(&p.plugin_id, |ui| {
+                    .push_id(&p.plugin.id, |ui| {
                         entry::show(ui, p, self.online.data.as_ref(), &mut expanded, writable)
                     })
                     .inner;
                 if expanded {
-                    self.expanded.insert(p.plugin_id.clone());
+                    self.expanded.insert(p.plugin.id.clone());
                 } else {
-                    self.expanded.remove(&p.plugin_id);
+                    self.expanded.remove(&p.plugin.id);
                 }
                 match command {
                     Some(entry::Command::Configure) => {
-                        self.editor = Some(Editor::new(&p.plugin_id, p.name()))
+                        self.editor = Some(Editor::new(&p.plugin.id, p.name()))
                     }
                     Some(entry::Command::Directory(id)) => self.directory = Some(id),
                     Some(entry::Command::Switch { instance, enabled }) => {
                         self.switches.start(
                             &ctx,
                             svc,
-                            &p.plugin_id,
+                            &p.plugin.id,
                             instance.as_deref(),
                             enabled,
                             &snapshot.revision,

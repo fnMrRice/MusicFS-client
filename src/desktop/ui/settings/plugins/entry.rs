@@ -20,8 +20,11 @@ pub(super) fn show(
     writable: bool,
 ) -> Option<Command> {
     let mut result = None;
-    let directory_source = plugin.plugin_id == "musicfs.plugin.source.localfiles"
-        || plugin.purposes().contains("directory-source");
+    let directory_source = plugin
+        .plugin
+        .features
+        .iter()
+        .any(|feature| feature == "directory-source");
     ui.group(|ui| {
         ui.set_min_width(ui.available_width());
         ui.horizontal_wrapped(|ui| {
@@ -76,15 +79,13 @@ pub(super) fn show(
                 .collect::<Vec<_>>()
                 .join(" · "),
         );
-        row(ui, tr("插件 ID"), &plugin.plugin_id);
-        if let Some(identity) = &plugin.plugin {
-            let description = musicfs_server_adapter::online_playlists::PluginIdentity::localized(
-                &identity.description,
-                crate::i18n::language_tags(),
-            );
-            if !description.is_empty() {
-                ui.label(description);
-            }
+        row(ui, tr("插件 ID"), &plugin.plugin.id);
+        let description = musicfs_server_adapter::online_playlists::PluginIdentity::localized(
+            &plugin.plugin.description,
+            crate::i18n::language_tags(),
+        );
+        if !description.is_empty() {
+            ui.label(description);
         }
         for missing in &plugin.missing_permissions {
             row(ui, tr("缺少权限"), &missing.permission);
@@ -134,9 +135,7 @@ pub(super) fn show(
         if plugin.required {
             ui.strong(tr("必需"));
         }
-        if let Some(v) = &plugin.execution {
-            row(ui, tr("运行方式"), mode(v));
-        }
+        row(ui, tr("运行方式"), mode(&plugin.plugin.execution));
         if infrastructure(ui, plugin) {
             return;
         }
@@ -161,7 +160,7 @@ pub(super) fn show(
                     ui.weak(tr("等待重启后停用。"));
                 }
                 if instance.runtime_state == "pending_configuration" {
-                    ui.weak(tr(match plugin.plugin_id.as_str() {
+                    ui.weak(tr(match plugin.plugin.id.as_str() {
                         "musicfs.plugin.source.localfiles" => {
                             "请从资源获取插件提供的位置中选择音乐目录。"
                         }
@@ -208,10 +207,7 @@ fn instance_name(plugin: &Plugin, instance: &Instance, online: Option<&Online>) 
                     !s.is_empty()
                         && *s != name
                         && *s != instance.instance_id
-                        && !plugin
-                            .plugin
-                            .as_ref()
-                            .is_some_and(|p| p.name.values().any(|name| name == *s))
+                        && !plugin.plugin.name.values().any(|name| name == *s)
                 })
             });
         if let Some(account) = account {

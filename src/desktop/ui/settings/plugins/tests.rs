@@ -5,6 +5,27 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 #[test]
+fn filters_use_only_declared_plugin_types() {
+    let mut item = json!({
+        "version":"1", "instances":[], "role":"scraper",
+        "supportsMultipleInstances":false, "configuredEnabled":true, "stateMutable":true,
+        "plugin":{"id":"test.music","execution":"native","name":{"common":"Music"}, "type":["music-source","content-type"],
+                  "features":["directory-source","audio-dsp"]}
+    });
+    let plugin: catalog::Plugin = serde_json::from_value(item.clone()).unwrap();
+    assert_eq!(
+        plugin.purposes(),
+        BTreeSet::from(["music-source", "content-type"])
+    );
+    for ignored in ["scraper", "directory-source", "audio-dsp"] {
+        assert!(!plugin.matches(&BTreeSet::from([ignored.into()]), ""));
+    }
+    item["plugin"]["type"] = json!([]);
+    let untyped: catalog::Plugin = serde_json::from_value(item).unwrap();
+    assert!(untyped.purposes().is_empty());
+}
+
+#[test]
 fn database_entries_show_selection_and_only_the_selected_backend_has_health() {
     for (selected, state, summary, invalid) in [
         (true, "ready", "当前使用", false),
@@ -17,7 +38,8 @@ fn database_entries_show_selection_and_only_the_selected_backend_has_health() {
             storage["configurationError"] = json!("INVALID_CONFIGURATION");
         }
         let plugin = serde_json::from_value(json!({
-            "pluginId":"test.database", "version":"1", "instances":[],
+            "plugin":{"id":"test.database","execution":"native","name":{"common":"Database"},"type":["database"]},
+            "version":"1", "instances":[],
             "supportsMultipleInstances":false, "configuredEnabled":true,
             "stateMutable":false, "required":true,
             "storage":storage
@@ -155,11 +177,11 @@ fn browses_plugins_and_changes_an_isolated_instance() {
     let local = snapshot
         .items
         .iter()
-        .find(|p| p.plugin_id == "musicfs.plugin.source.localfiles")
+        .find(|p| p.plugin.id == "musicfs.plugin.source.localfiles")
         .unwrap();
     assert!(local.matches(&BTreeSet::from(["music-source".into()]), "localfiles"));
     assert!(!local.matches(&BTreeSet::from(["database".into()]), ""));
-    let id = local.plugin_id.clone();
+    let id = local.plugin.id.clone();
     let instance = local.instances[0].instance_id.clone();
     let original = local.instances[0].configured_enabled;
     plugins.expanded.insert(id.clone());
@@ -173,7 +195,7 @@ fn browses_plugins_and_changes_an_isolated_instance() {
                 && p.list.data.as_ref().is_some_and(|s| {
                     s.items
                         .iter()
-                        .find(|p| p.plugin_id == id)
+                        .find(|p| p.plugin.id == id)
                         .unwrap()
                         .instances[0]
                         .configured_enabled

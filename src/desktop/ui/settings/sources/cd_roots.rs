@@ -10,9 +10,14 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SourcePlugin {
-    plugin_id: String,
+    plugin: PluginIdentity,
     configured_enabled: bool,
     instances: Vec<Instance>,
+}
+
+#[derive(Deserialize)]
+struct PluginIdentity {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -24,7 +29,7 @@ struct Instance {
 }
 
 fn cd_instances(plugins: Vec<SourcePlugin>) -> Vec<Instance> {
-    let Some(plugin) = plugins.into_iter().find(|p| p.plugin_id == CD_ALBUM_PLUGIN) else {
+    let Some(plugin) = plugins.into_iter().find(|p| p.plugin.id == CD_ALBUM_PLUGIN) else {
         return Vec::new();
     };
     plugin
@@ -137,8 +142,8 @@ mod tests {
     #[test]
     fn cd_setup_lists_only_the_selected_plugin_instances_even_when_disabled() {
         let items = serde_json::json!([
-            {"pluginId":"musicfs.plugin.source.localfiles","configuredEnabled":true,"instances":[{"instanceId":"local","name":"Music","configuredEnabled":true}]},
-            {"pluginId":CD_ALBUM_PLUGIN,"configuredEnabled":true,"instances":[
+            {"plugin":{"id":"musicfs.plugin.source.localfiles"},"configuredEnabled":true,"instances":[{"instanceId":"local","name":"Music","configuredEnabled":true}]},
+            {"plugin":{"id":CD_ALBUM_PLUGIN},"configuredEnabled":true,"instances":[
                 {"instanceId":"cd-a","name":"Discs A","configuredEnabled":true},{"instanceId":"cd-b","name":"Discs B","configuredEnabled":false}]}
         ]);
         let sources = cd_instances(serde_json::from_value(items.clone()).unwrap());

@@ -1,4 +1,8 @@
 {
+  "目录标识": ["Directory ID","目錄識別碼","ディレクトリ ID"],
+  "服务端绝对路径": ["Absolute path on the server","伺服器絕對路徑","サーバー上の絶対パス"],
+  "添加目录": ["Add directory","新增目錄","ディレクトリを追加"],
+  "目录列表格式无效": ["Invalid directory list","目錄清單格式無效","ディレクトリ一覧の形式が無効です"],
   "清理数据库": ["Clean up database","清理資料庫","データベースを整理"],
   "确认清理": ["Confirm cleanup","確認清理","整理を実行"],
   "清理会永久移除已标记删除的作品记录，保留本地文件。": ["Cleanup permanently removes records of deleted works. Local files are preserved.","清理會永久移除已標記刪除的作品紀錄，保留本機檔案。","削除済みの作品の記録を完全に削除します。ローカルファイルは保持されます。"],

@@ -3,7 +3,7 @@ members = ["src/app", "src/server-adapter", "src/player-core"]
 resolver = "2"
 
 [workspace.package]
-version = "0.54.0"
+version = "0.55.0"
 
 [workspace.dependencies]
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }

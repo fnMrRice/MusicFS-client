@@ -44,7 +44,7 @@ fn empty_local_music_picker_explains_local_and_remote_folder_settings() {
             .flat_map(|(_, n)| [n.label(), n.value()])
             .flatten()
             .collect();
-        if labels.contains(&tr("暂无可选目录。请在「本地文件读取」的「可读目录」中添加本机目录，或在服务端的 resourceLocations 中配置远程位置。")) {
+        if labels.contains(&tr("暂无可选目录。请在「本地文件读取」的「可读目录」中添加本机目录，或在对应读取插件 YAML 的 locations 中配置远程位置。")) {
             assert!(labels.contains(&super::super::directory_prompt(LOCAL_MUSIC_PLUGIN)));
             break;
         }

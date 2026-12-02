@@ -113,7 +113,7 @@ pub(super) fn show(
                         ui.monospace(format!("resource://{id}"));
                     }
                     ui.weak(tr(
-                        "在服务端的 resourceLocations 中配置此插件可读取的位置。",
+                        "在对应读取插件 YAML 的 locations 中配置此插件可读取的位置。",
                     ));
                 }
             }

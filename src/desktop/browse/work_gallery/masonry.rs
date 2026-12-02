@@ -1,34 +1,7 @@
-use super::{icons, lines, style};
-use eframe::egui::{self, Color32, Rect, Response, Stroke, StrokeKind, Ui, Vec2};
+use super::{icons, style};
+use eframe::egui::{self, Color32, Rect, Response, Stroke, Ui, Vec2};
 
 pub(super) const MENU_SIDE: f32 = 28.;
-
-pub(super) fn paint(ui: &Ui, card: &Response, cover: Rect, has_cover: bool, title: &str) {
-    let dark = ui.visuals().dark_mode;
-    let accent = style::accent(ui);
-    let motion = style::interaction_with_hover(ui, card, ui.rect_contains_pointer(card.rect));
-    let edge = if card.has_focus() {
-        Stroke::new(2_f32, accent)
-    } else {
-        Stroke::new(
-            1_f32,
-            motion.color(Color32::TRANSPARENT, accent.gamma_multiply(0.55), accent),
-        )
-    };
-    ui.painter().rect_stroke(
-        cover,
-        if has_cover { 6 } else { 9 },
-        edge,
-        StrokeKind::Inside,
-    );
-
-    let caption = Rect::from_min_max(cover.left_bottom() + egui::vec2(0., 8.), card.rect.max);
-    let ink = motion.color(style::text(dark), style::highlight(dark), accent);
-    let elided = lines(ui, caption, title, style::bold(ui, 15.), ink, 2);
-    if elided && ui.rect_contains_pointer(caption) {
-        card.clone().on_hover_text(title);
-    }
-}
 
 pub(super) fn menu_button<R>(
     ui: &mut Ui,

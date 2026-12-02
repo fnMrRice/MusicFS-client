@@ -96,6 +96,13 @@ pub(super) struct Gallery {
     aspects: std::collections::HashMap<String, f32>,
 }
 
+const CAPTION_GAP: f32 = 8.;
+
+fn tile_padding(view: WorkView, width: f32) -> f32 {
+    let padding: f32 = if view == WorkView::Masonry { 10. } else { 8. };
+    padding.min(((width - 1.) / 2.).max(0.))
+}
+
 impl Gallery {
     fn tiles(
         &mut self,
@@ -112,6 +119,8 @@ impl Gallery {
             ((width + gap) / (190. + gap)).floor().max(1.) as usize
         };
         let cell = (width - (columns - 1) as f32 * gap) / columns as f32;
+        let padding = tile_padding(view, cell);
+        let content_width = cell - 2. * padding;
         let mut bottoms = vec![0.; columns];
         let mut tiles = Vec::with_capacity(items.len());
         for (index, work) in items.iter().enumerate() {
@@ -124,23 +133,24 @@ impl Gallery {
             };
             let cover_height = match view {
                 WorkView::List => 48.,
-                WorkView::Cards => cell - 16.,
+                WorkView::Cards => content_width,
                 WorkView::Masonry => {
                     if let Some(ratio) = artwork.work_aspect(work) {
                         if self.aspects.get(&work.work_id) != Some(&ratio) {
                             self.aspects.insert(work.work_id.clone(), ratio);
                         }
                     }
-                    cell / self.aspects.get(&work.work_id).copied().unwrap_or(1.)
+                    content_width / self.aspects.get(&work.work_id).copied().unwrap_or(1.)
                 }
             };
             let height = match view {
                 WorkView::List => 64.,
                 WorkView::Cards => cover_height + 62.,
                 WorkView::Masonry => {
-                    cover_height
-                        + 8.
-                        + layout_lines(ui, &work.title, style::bold(ui, 15.), cell, 2)
+                    2. * padding
+                        + cover_height
+                        + CAPTION_GAP
+                        + layout_lines(ui, &work.title, style::bold(ui, 15.), content_width, 2)
                             .size()
                             .y
                 }
@@ -184,10 +194,7 @@ impl Gallery {
             if !ui.is_rect_visible(rect) {
                 continue;
             }
-            let inner = match view {
-                WorkView::Masonry => rect,
-                _ => rect.shrink(8.),
-            };
+            let inner = rect.shrink(tile_padding(view, rect.width()));
             let cover = Rect::from_min_size(
                 inner.min,
                 egui::vec2(
@@ -201,29 +208,33 @@ impl Gallery {
             );
             let dark = ui.visuals().dark_mode;
             let masonry = view == WorkView::Masonry;
-            if !masonry {
-                let fill = style::interaction(ui, &response).color(
-                    style::surface(dark),
-                    style::hovered(dark),
-                    style::accent_soft(ui),
-                );
-                ui.painter().rect_filled(rect, 9, fill);
-                if response.has_focus() {
-                    ui.painter().rect_stroke(
-                        rect,
-                        9,
-                        Stroke::new(2_f32, style::accent(ui)),
-                        StrokeKind::Inside,
-                    );
-                }
-            }
-            let has_cover = artwork.paint_work(ui, cover, svc, work);
-            if !has_cover {
+            let motion = style::interaction_with_hover(
+                ui,
+                &response,
+                masonry && ui.rect_contains_pointer(rect),
+            );
+            let base = if masonry {
+                Color32::TRANSPARENT
+            } else {
+                style::surface(dark)
+            };
+            let fill = motion.color(base, style::hovered(dark), style::accent_soft(ui));
+            let edge = if response.has_focus() {
+                Stroke::new(2_f32, style::accent(ui))
+            } else {
+                Stroke::NONE
+            };
+            ui.painter().rect(
+                rect,
+                if masonry { 12 } else { 9 },
+                fill,
+                edge,
+                StrokeKind::Inside,
+            );
+            if !artwork.paint_work(ui, cover, svc, work) {
                 mark(ui, cover, type_icon(kind));
             }
-            if masonry {
-                masonry::paint(ui, &response, cover, has_cover, &work.title);
-            } else if view == WorkView::List {
+            if view == WorkView::List {
                 let text = Rect::from_min_max(
                     egui::pos2(cover.right() + 12., inner.top() + 2.),
                     egui::pos2(inner.right() - 34., inner.bottom()),
@@ -252,16 +263,19 @@ impl Gallery {
                     1,
                 );
             } else {
-                let text =
-                    Rect::from_min_max(egui::pos2(inner.left(), cover.bottom() + 8.), inner.max);
-                lines(
-                    ui,
-                    text,
-                    &work.title,
-                    style::bold(ui, 15.),
-                    style::text(dark),
-                    2,
+                let caption = Rect::from_min_max(
+                    cover.left_bottom() + egui::vec2(0., CAPTION_GAP),
+                    inner.max,
                 );
+                let ink = if masonry {
+                    motion.color(style::text(dark), style::highlight(dark), style::accent(ui))
+                } else {
+                    style::text(dark)
+                };
+                let elided = lines(ui, caption, &work.title, style::bold(ui, 15.), ink, 2);
+                if masonry && elided && ui.rect_contains_pointer(caption) {
+                    response.clone().on_hover_text(&work.title);
+                }
             }
             if !masonry {
                 response.clone().on_hover_text(&work.title);

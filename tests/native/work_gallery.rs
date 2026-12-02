@@ -5,7 +5,7 @@ fn work_views_place_portrait_and_landscape_covers_in_the_chosen_layout() {
     let ctx = egui::Context::default();
     let mut gallery = Gallery::default();
     let art = Artwork::default();
-    let items: Vec<Work> = ["portrait", "landscape", "third", "fourth"]
+    let mut items: Vec<Work> = ["portrait", "landscape", "third", "fourth"]
         .map(|id| Work {
             work_id: id.into(),
             content_type: "cd_album".into(),
@@ -20,6 +20,7 @@ fn work_views_place_portrait_and_landscape_covers_in_the_chosen_layout() {
             external_ids: vec![],
         })
         .into();
+    items[0].title = "A portrait album with a title that wraps onto a second line".into();
     gallery.aspects.insert("portrait".into(), 0.5);
     gallery.aspects.insert("landscape".into(), 2.0);
     let input = egui::RawInput {
@@ -34,9 +35,18 @@ fn work_views_place_portrait_and_landscape_covers_in_the_chosen_layout() {
             let (tiles, size) = gallery.tiles(ui, &items, WorkView::Masonry, &art);
             let (portrait, tall) = tiles[0];
             let (landscape, short) = tiles[1];
-            assert_eq!(tall, portrait.width() * 2.);
-            assert_eq!(short, landscape.width() / 2.);
-            assert!(portrait.height() > tall && landscape.height() > short);
+            let content = portrait.shrink(10.);
+            assert_eq!(tall, content.width() * 2.);
+            assert_eq!(short, landscape.shrink(10.).width() / 2.);
+            let caption = layout_lines(
+                ui,
+                &items[0].title,
+                style::bold(ui, 15.),
+                content.width(),
+                2,
+            );
+            assert_eq!(caption.rows.len(), 2);
+            assert_eq!(content.height(), tall + 8. + caption.size().y);
             assert!(tiles[2].0.top() < portrait.bottom());
             assert_eq!(tiles[2].0.left(), landscape.left());
             assert!(tiles
@@ -81,7 +91,8 @@ fn masonry_menu_fits_the_card_and_opens_with_mouse_or_accessibility() {
                         let (rect, response) =
                             ui.allocate_exact_size(egui::vec2(240., 110.), egui::Sense::click());
                         card = rect;
-                        choice = entry_actions(ui, response, rect, WorkView::Masonry, true);
+                        let cover = rect.shrink(tile_padding(WorkView::Masonry, rect.width()));
+                        choice = entry_actions(ui, response, cover, WorkView::Masonry, true);
                     });
                 },
             );
@@ -118,7 +129,7 @@ fn masonry_menu_fits_the_card_and_opens_with_mouse_or_accessibility() {
         assert_eq!(more_rect.size(), egui::Vec2::splat(28.));
         assert_eq!(
             more_rect.right_top(),
-            card.right_top() + egui::vec2(-8., 8.)
+            card.right_top() + egui::vec2(-18., 18.)
         );
         let events = if let Some(pointer) = pointer {
             let at = if pointer == egui::PointerButton::Primary {

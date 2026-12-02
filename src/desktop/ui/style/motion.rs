@@ -1,4 +1,4 @@
-use super::{accent, accent_fill, accent_soft, highlight, hovered, text, ON_ACCENT};
+use super::{accent, accent_fill, accent_soft, highlight, hovered, on_accent, text};
 use eframe::egui::{
     self, Button, Checkbox, Color32, Id, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetText,
 };
@@ -179,7 +179,7 @@ pub fn primary_sized(ui: &mut Ui, label: &str, enabled: bool, size: Vec2) -> Res
     let fill = motion.primary_fill(ui);
     ui.add_enabled(
         enabled,
-        Button::new(RichText::new(label).color(ON_ACCENT))
+        Button::new(RichText::new(label).color(on_accent(fill)))
             .min_size(size)
             .fill(fill)
             .stroke(Stroke::NONE)

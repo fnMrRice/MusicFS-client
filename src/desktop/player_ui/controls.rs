@@ -67,13 +67,14 @@ pub(super) fn play_button(ui: &mut Ui, playing: bool, enabled: bool, size: f32) 
             r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
             let motion = style::interaction(ui, &r);
             let diameter = size * (1. - 0.06 * motion.press);
+            let fill = motion.primary_fill(ui);
             ui.painter()
-                .circle_filled(rect.center(), diameter / 2., motion.primary_fill(ui));
+                .circle_filled(rect.center(), diameter / 2., fill);
             icons::paint(
                 ui,
                 if playing { "pause" } else { "play" },
                 egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(diameter * 0.46)),
-                style::ON_ACCENT,
+                style::on_accent(fill),
             );
             r
         })

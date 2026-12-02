@@ -34,6 +34,7 @@ pub(crate) struct MediaTrack {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SystemState {
+    pub accent: eframe::egui::Color32,
     pub track: Option<MediaTrack>,
     pub status: Status,
     pub can_next: bool,
@@ -49,6 +50,7 @@ pub(crate) struct SystemState {
 impl Default for SystemState {
     fn default() -> Self {
         Self {
+            accent: crate::ui::style::ACCENT,
             track: None,
             status: Status::Idle,
             can_next: false,
@@ -80,6 +82,7 @@ impl SystemState {
             };
         };
         Self {
+            accent: crate::ui::style::ACCENT,
             track: Some(MediaTrack {
                 // 队列中的重复条目和不同登录会话均有独立的系统曲目标识。
                 id: format!("{instance}/{index}/{}", track.id),

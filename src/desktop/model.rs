@@ -61,7 +61,7 @@ impl Default for Preferences {
         Self {
             endpoint: "http://127.0.0.1:8080".into(),
             theme: "dark".into(),
-            accent: "default".into(),
+            accent: "system".into(),
             language: "system".into(),
             #[cfg(windows)]
             close_action: CloseAction::default(),
@@ -81,6 +81,9 @@ impl Default for Preferences {
 impl Preferences {
     fn decode(bytes: &[u8]) -> serde_json::Result<Self> {
         let mut prefs: Self = serde_json::from_slice(bytes)?;
+        if prefs.accent == "default" {
+            prefs.accent = "system".into();
+        }
         prefs.fades.normalize();
         prefs.audio.normalize();
         Ok(prefs)
@@ -90,6 +93,26 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_accent_follows_system_and_presets_survive_restart() {
+        for json in [r#"{}"#, r#"{"accent":"default"}"#] {
+            assert_eq!(
+                Preferences::decode(json.as_bytes()).unwrap().accent,
+                "system"
+            );
+        }
+        for key in ["system", "miku", "tianyi"] {
+            let mut prefs = Preferences::default();
+            prefs.accent = key.into();
+            assert_eq!(
+                Preferences::decode(&serde_json::to_vec(&prefs).unwrap())
+                    .unwrap()
+                    .accent,
+                key
+            );
+        }
+    }
 
     #[test]
     fn existing_saved_logins_still_reconnect_and_password_only_survives_restart() {

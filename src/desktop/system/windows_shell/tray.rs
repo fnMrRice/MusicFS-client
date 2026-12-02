@@ -45,7 +45,7 @@ pub(super) unsafe fn register(hwnd: HWND, window: &Window) {
     let mut nid = data(hwnd);
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     nid.uCallbackMessage = TRAY_EVENT;
-    nid.hIcon = window.icon;
+    nid.hIcon = window.icon.get();
     nid.szTip = wide_text(&window.state.borrow().tip);
     if Shell_NotifyIconW(NIM_ADD, &nid) != 0 || Shell_NotifyIconW(NIM_MODIFY, &nid) != 0 {
         nid.Anonymous.uVersion = NOTIFYICON_VERSION_4;
@@ -59,9 +59,10 @@ pub(super) unsafe fn register(hwnd: HWND, window: &Window) {
     SetTimer(hwnd, RETRY, 2000, None);
 }
 
-pub(super) unsafe fn update_tip(hwnd: HWND, window: &Window) {
+pub(super) unsafe fn update(hwnd: HWND, window: &Window) {
     let mut nid = data(hwnd);
-    nid.uFlags = NIF_TIP | NIF_SHOWTIP;
+    nid.uFlags = NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+    nid.hIcon = window.icon.get();
     nid.szTip = wide_text(&window.state.borrow().tip);
     if Shell_NotifyIconW(NIM_MODIFY, &nid) == 0 {
         window.registered.set(false);

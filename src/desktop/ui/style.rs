@@ -1,7 +1,10 @@
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Response, RichText, Sense, Stroke, Vec2};
 
+mod accent;
 mod choices;
 mod motion;
+pub use accent::{accent, accent_fill, resolved_accent};
+pub(super) use accent::{fill_for, watch_system_accent};
 pub use choices::{collapsing, ComboBoxMotion};
 use motion::with_motion;
 pub use motion::{
@@ -10,7 +13,26 @@ pub use motion::{
 };
 
 pub const ACCENT: Color32 = Color32::from_rgb(255, 54, 88);
-pub const ON_ACCENT: Color32 = Color32::from_rgb(22, 27, 33);
+
+pub(super) fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let luminance = |color| {
+        let linear = egui::Rgba::from(color);
+        0.2126 * linear.r() + 0.7152 * linear.g() + 0.0722 * linear.b()
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+pub fn on_accent(fill: Color32) -> Color32 {
+    let dark = Color32::from_rgb(22, 27, 33);
+    if contrast_ratio(fill, dark) >= 4.5 {
+        dark
+    } else if contrast_ratio(fill, Color32::WHITE) >= 4.5 {
+        Color32::WHITE
+    } else {
+        Color32::BLACK
+    }
+}
 
 pub fn background(dark: bool) -> Color32 {
     if dark {
@@ -80,28 +102,6 @@ pub fn hovered(dark: bool) -> Color32 {
     }
 }
 
-const MIKU: Color32 = Color32::from_rgb(57, 197, 187);
-const TIANYI: Color32 = Color32::from_rgb(102, 204, 255);
-
-fn fill_for(key: &str) -> Color32 {
-    match key {
-        "miku" => MIKU,
-        "tianyi" => TIANYI,
-        _ => ACCENT,
-    }
-}
-pub fn accent_fill(ui: &egui::Ui) -> Color32 {
-    ui.ctx()
-        .data(|d| d.get_temp(egui::Id::new("musicfs-accent")))
-        .unwrap_or(ACCENT)
-}
-pub fn accent(ui: &egui::Ui) -> Color32 {
-    match (ui.visuals().dark_mode, accent_fill(ui)) {
-        (false, MIKU) => Color32::from_rgb(0, 105, 96),
-        (false, TIANYI) => Color32::from_rgb(7, 94, 138),
-        (_, color) => color,
-    }
-}
 pub fn accent_soft(ui: &egui::Ui) -> Color32 {
     // 按 Web 的 sRGB 色值混合。GPU 透明叠色在线性空间会让整行的底色过亮。
     blend(background(ui.visuals().dark_mode), accent_fill(ui), 0.09)
@@ -148,8 +148,8 @@ pub fn bold(ui: &egui::Ui, size: f32) -> FontId {
 
 pub fn apply(ctx: &egui::Context, value: &str, accent_key: &str) {
     use egui::{Theme, ThemePreference};
-    let fill = fill_for(accent_key);
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("musicfs-accent"), fill));
+    let fill = fill_for(ctx, accent_key);
+    accent::set_palette(ctx, fill);
     ctx.set_theme(match value {
         "light" => ThemePreference::Light,
         "system" => ThemePreference::System,
@@ -276,11 +276,13 @@ pub fn accent_choices(ui: &mut egui::Ui, current: &str) -> Option<String> {
     );
     ui.horizontal_wrapped(|ui| {
         for (key, label) in [
-            ("default", "默认"),
+            ("system", "跟随系统"),
             ("miku", "初音绿"),
             ("tianyi", "天依蓝"),
         ] {
-            if appearance_choice(ui, current == key, tr(label), Some(fill_for(key))).clicked() {
+            if appearance_choice(ui, current == key, tr(label), Some(fill_for(ui.ctx(), key)))
+                .clicked()
+            {
                 chosen = Some(key.into());
             }
         }

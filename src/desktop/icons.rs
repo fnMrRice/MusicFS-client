@@ -1,4 +1,7 @@
 use crate::ui::style;
+#[path = "icons/app.rs"]
+mod app;
+pub use app::{app_icon, viewport_icon};
 use eframe::egui::{
     self, Color32, ColorImage, Id, Rect, Response, Sense, TextureHandle, TextureOptions, Ui, Vec2,
     WidgetInfo, WidgetType,
@@ -182,7 +185,11 @@ fn icon_button(
         style::hovered(dark).lerp_to_gamma(tint, selection),
         tint.lerp_to_gamma(style::accent_fill(ui), selection * 0.22),
     );
-    let ink = style::text(dark).lerp_to_gamma(style::highlight(dark), selection);
+    let ink = if name == "theme" {
+        style::accent(ui)
+    } else {
+        style::text(dark).lerp_to_gamma(style::highlight(dark), selection)
+    };
     ui.painter().rect_filled(rect.shrink(motion.press), 7, fill);
     paint(
         ui,

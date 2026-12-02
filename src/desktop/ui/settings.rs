@@ -65,7 +65,6 @@ fn close_action_menu(ui: &mut egui::Ui, current: crate::model::CloseAction) -> O
     let choices = ui.horizontal_wrapped(|ui| {
         let mut selected = current;
         for (value, text) in [
-            (CloseAction::Taskbar, "最小化到任务栏"),
             (CloseAction::Tray, "隐藏到系统托盘"),
             (CloseAction::Quit, "退出 MusicFS"),
         ] {

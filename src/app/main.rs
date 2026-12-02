@@ -66,6 +66,10 @@ fn main() -> eframe::Result<()> {
         .build()
         .expect("Could not start the MusicFS runtime");
     let handle = runtime.handle().clone();
+    // Windows 首帧按当前主题设置大小图标；禁用 eframe 等待窗口激活后再写入启动图标。
+    #[cfg(windows)]
+    let icon = egui::IconData::default();
+    #[cfg(not(windows))]
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("icons/128x128.png"))
         .expect("Could not read the MusicFS icon");
     let options = eframe::NativeOptions {

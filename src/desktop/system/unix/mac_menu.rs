@@ -1,4 +1,5 @@
 use super::{Menu, SystemAction, SystemSender, SystemState};
+use eframe::egui::Color32;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tray_icon::{
     menu::{Menu as NativeMenu, MenuEvent, MenuItem},
@@ -40,38 +41,40 @@ fn register(sender: &Arc<SystemSender>) {
 }
 
 pub(super) struct StatusMenu {
-    _tray: TrayIcon,
+    tray: TrayIcon,
+    accent: Color32,
     _sender: Arc<SystemSender>,
     items: Vec<MenuItem>,
     last: Menu,
 }
 
+fn icon(accent: Color32) -> Result<Icon, String> {
+    let image = crate::icons::app_icon(accent, 36);
+    Icon::from_rgba(image.rgba, image.width, image.height).map_err(|e| e.to_string())
+}
+
 impl StatusMenu {
     pub(super) fn new(sender: SystemSender) -> Result<Self, String> {
         let menu = NativeMenu::new();
-        let last = Menu::from(&SystemState::default());
+        let state = SystemState::default();
+        let last = Menu::from(&state);
         let mut items = Vec::new();
         for (id, (text, _, enabled)) in IDS.into_iter().zip(last.entries()) {
             let item = MenuItem::with_id(id, text, enabled, None);
             menu.append(&item).map_err(|e| e.to_string())?;
             items.push(item);
         }
-        let image = image::load_from_memory(include_bytes!("../../../app/icons/128x128.png"))
-            .map_err(|e| e.to_string())?
-            .thumbnail(36, 36)
-            .to_rgba8();
-        let (w, h) = image.dimensions();
-        let icon = Icon::from_rgba(image.into_raw(), w, h).map_err(|e| e.to_string())?;
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_tooltip("MusicFS")
-            .with_icon(icon)
+            .with_icon(icon(state.accent)?)
             .build()
             .map_err(|e| e.to_string())?;
         let sender = Arc::new(sender);
         register(&sender);
         Ok(Self {
-            _tray: tray,
+            tray,
+            accent: state.accent,
             _sender: sender,
             items,
             last,
@@ -79,6 +82,14 @@ impl StatusMenu {
     }
 
     pub(super) fn update(&mut self, state: &SystemState) {
+        if self.accent != state.accent {
+            match icon(state.accent)
+                .and_then(|icon| self.tray.set_icon(Some(icon)).map_err(|e| e.to_string()))
+            {
+                Ok(()) => self.accent = state.accent,
+                Err(error) => log::warn!("Could not update status icon: {error}"),
+            }
+        }
         let current = Menu::from(state);
         if self.last == current {
             return;

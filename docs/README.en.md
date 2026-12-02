@@ -19,7 +19,7 @@ MusicFS Desktop connects to a running MusicFS Server. The interface, server conn
 
 On Windows, hover over MusicFS on the taskbar. Use the buttons below the window preview to go back a track, play or pause, or skip to the next track. Right-click the taskbar button or notification area icon to show the main window, control playback or quit. On macOS, use the menu bar icon. Linux desktops with StatusNotifierItem support show a tray menu. The system media controls display the current track and artwork, and work while the main window is minimized.
 
-On Windows, clicking × or pressing Alt+F4 minimizes the main window to the taskbar by default and keeps music playing. Click its taskbar button to return. In the appearance and language settings, you can also choose to hide the window in the system tray or quit. Click the notification area icon to restore a hidden window. Choose **Quit MusicFS** to stop playback and exit.
+On Windows, clicking × or pressing Alt+F4 hides the main window and its taskbar button by default. Music keeps playing. Click the MusicFS notification area icon to restore the window. The minimize button still minimizes the window to the taskbar. To stop playback and exit when you close the window, choose **Quit MusicFS** in the appearance and language settings.
 
 ## Library and settings
 
@@ -28,7 +28,7 @@ On Windows, clicking × or pressing Alt+F4 minimizes the main window to the task
 - Browse the work types enabled by the server, including CD albums, ASMR and radio. Open a work to see its files and tracks. Recommendations show playlist covers grouped by source and offer refresh and history where supported. Sign in to NetEase Cloud Music to open **Daily songs** in the current recommendations. Add songs to a playlist and publish a snapshot from its detail page.
 - You can configure import rules, directory watching, album scraper priority and server plugins. Online providers can offer QR sign-in or anonymous lookup. For Apple Music, the app opens MusicFS Web on the same server in your system browser. Sign in there with the same MusicFS server to authorize MusicKit.
 - The player decodes MP3, FLAC and WAV. Playback settings include volume, automatic volume leveling and separate fade durations for track changes, pausing and seeking. Under **Effects & Output**, choose the system default or a specific output device, select a layout supported by that device, and adjust the DSP buffer size. The local effects chain supports gain, a ten-band EQ, parametric EQ, compression and reverb. [Audio processing](audio-processing.md)
-- The app offers built-in themes and can follow the system language or use English, Simplified Chinese, Traditional Chinese or Japanese. Lyrics follow the currently playing source. You can close either auxiliary window while playback continues.
+- The app offers built-in themes. The accent color follows the system by default. Use the palette button to choose Miku green or Tianyi blue. Window and tray icons update with the accent color. The interface can follow the system language or use English, Simplified Chinese, Traditional Chinese or Japanese. Lyrics follow the currently playing source. You can close either auxiliary window while playback continues.
 
 ## Build and run
 

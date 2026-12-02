@@ -1,4 +1,5 @@
 use super::{Menu, SystemAction, SystemSender, SystemState};
+use eframe::egui::Color32;
 use ksni::{menu::StandardItem, Icon, MenuItem, Tray, TrayMethods};
 use std::time::Duration;
 use tokio::sync::watch;
@@ -39,20 +40,15 @@ impl Tray for Item {
     }
 }
 
-fn icon() -> Icon {
-    let image = image::load_from_memory(include_bytes!("../../../app/icons/128x128.png"))
-        .expect("Invalid application icon")
-        .thumbnail(32, 32)
-        .to_rgba8();
-    let (width, height) = image.dimensions();
-    let mut data = image.into_vec();
-    for pixel in data.chunks_exact_mut(4) {
+fn icon(accent: Color32) -> Icon {
+    let mut image = crate::icons::app_icon(accent, 32);
+    for pixel in image.rgba.chunks_exact_mut(4) {
         pixel.rotate_right(1);
     }
     Icon {
-        width: width as i32,
-        height: height as i32,
-        data,
+        width: image.width as i32,
+        height: image.height as i32,
+        data: image.rgba,
     }
 }
 
@@ -62,15 +58,16 @@ pub(super) async fn run(sender: SystemSender, mut states: watch::Receiver<Option
             return;
         }
     }
-    let icon = icon();
+    let presentation = |state: &SystemState| (Menu::from(state), state.accent);
     loop {
-        let Some(mut menu) = states.borrow_and_update().as_ref().map(Menu::from) else {
+        let Some((mut menu, mut accent)) = states.borrow_and_update().as_ref().map(presentation)
+        else {
             return;
         };
         let item = Item {
             sender: sender.clone(),
             menu: menu.clone(),
-            icon: icon.clone(),
+            icon: icon(accent),
         };
         if let Ok(handle) = item.assume_sni_available(true).spawn().await {
             loop {
@@ -78,12 +75,24 @@ pub(super) async fn run(sender: SystemSender, mut states: watch::Receiver<Option
                     handle.shutdown().await;
                     return;
                 }
-                let Some(next) = states.borrow_and_update().as_ref().map(Menu::from) else {
+                let Some((next_menu, next_accent)) =
+                    states.borrow_and_update().as_ref().map(presentation)
+                else {
                     continue;
                 };
-                if menu != next {
-                    menu = next.clone();
-                    if handle.update(move |item| item.menu = next).await.is_none() {
+                if menu != next_menu || accent != next_accent {
+                    let new_icon = (accent != next_accent).then(|| icon(next_accent));
+                    menu = next_menu.clone();
+                    accent = next_accent;
+                    let updated = handle
+                        .update(move |item| {
+                            item.menu = next_menu;
+                            if let Some(icon) = new_icon {
+                                item.icon = icon;
+                            }
+                        })
+                        .await;
+                    if updated.is_none() {
                         break;
                     }
                 } else if handle.is_closed() {

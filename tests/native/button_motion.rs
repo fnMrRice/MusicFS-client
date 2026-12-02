@@ -189,3 +189,14 @@ fn disabled_primary_ignores_hover_and_click() {
         assert_eq!(frame.fill, idle.fill);
     }
 }
+
+#[test]
+fn accent_controls_keep_legible_ink_across_system_colors() {
+    for fill in (0..=255).map(Color32::from_gray).chain([
+        Color32::from_rgb(0, 70, 220),
+        Color32::from_rgb(57, 197, 187),
+        Color32::from_rgb(102, 204, 255),
+    ]) {
+        assert!(style::contrast_ratio(fill, style::on_accent(fill)) >= 4.5);
+    }
+}

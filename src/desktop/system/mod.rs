@@ -132,8 +132,13 @@ impl DesktopSystem {
         &mut self,
         ctx: &Context,
         desktop: &mut DesktopState,
-        current: SystemState,
+        mut current: SystemState,
     ) -> bool {
+        current.accent = crate::ui::style::resolved_accent(ctx);
+        if self.last.as_ref().map(|state| state.accent) != Some(current.accent) {
+            let icon = crate::icons::viewport_icon(ctx);
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Icon(Some(icon)));
+        }
         #[cfg(windows)]
         if let Some(frame) = &self.frame {
             frame.update(ctx);

@@ -42,7 +42,7 @@ impl Windows {
             let player = player.clone();
             ctx.show_viewport_deferred(
                 ViewportId::from_hash_of("musicfs-mini"),
-                viewport(tr("MusicFS · 迷你播放器"), [410., 146.], [325., 140.]),
+                viewport(ctx, tr("MusicFS · 迷你播放器"), [410., 146.], [325., 140.]),
                 move |ctx, _| {
                     if !active(ctx, &visible) {
                         return;
@@ -65,7 +65,7 @@ impl Windows {
             let runtime = runtime.clone();
             ctx.show_viewport_deferred(
                 ViewportId::from_hash_of("musicfs-lyrics"),
-                viewport(tr("MusicFS · 桌面歌词"), [640., 232.], [350., 170.]),
+                viewport(ctx, tr("MusicFS · 桌面歌词"), [640., 232.], [350., 170.]),
                 move |ctx, _| {
                     if !active(ctx, &visible) {
                         return;
@@ -87,9 +87,10 @@ impl Windows {
     }
 }
 
-fn viewport(title: &str, size: [f32; 2], min: [f32; 2]) -> ViewportBuilder {
+fn viewport(ctx: &Context, title: &str, size: [f32; 2], min: [f32; 2]) -> ViewportBuilder {
     ViewportBuilder::default()
         .with_title(title)
+        .with_icon(icons::viewport_icon(ctx))
         .with_inner_size(size)
         .with_min_inner_size(min)
         .with_always_on_top()

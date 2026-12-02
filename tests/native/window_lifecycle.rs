@@ -25,7 +25,6 @@ fn root_close_uses_the_selected_destination_and_recovers_from_a_missing_tray() {
     let ctx = Context::default();
     let window = RootWindow::default();
     for (action, tray, expected) in [
-        (CloseAction::Taskbar, true, Minimized(true)),
         (CloseAction::Tray, true, Visible(false)),
         (CloseAction::Tray, false, Minimized(true)),
     ] {

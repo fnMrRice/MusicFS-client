@@ -28,7 +28,7 @@ impl RootWindow {
         let destination = match action {
             CloseAction::Quit => return,
             CloseAction::Tray if prepare_tray_hide() => ViewportCommand::Visible(false),
-            CloseAction::Taskbar | CloseAction::Tray => ViewportCommand::Minimized(true),
+            CloseAction::Tray => ViewportCommand::Minimized(true),
         };
         ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         ctx.send_viewport_cmd(destination);

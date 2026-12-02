@@ -8,14 +8,14 @@ impl Queue {
         let button = icons::selectable_button(ui, "queue", tr("任务队列"), 36., 22., open);
         if self.page.active_count > 0 {
             let center = button.rect.right_top() + egui::vec2(-4., 6.);
-            ui.painter()
-                .circle_filled(center, 8., style::accent_fill(ui));
+            let fill = style::accent_fill(ui);
+            ui.painter().circle_filled(center, 8., fill);
             ui.painter().text(
                 center,
                 egui::Align2::CENTER_CENTER,
                 self.page.active_count.min(99),
                 egui::FontId::proportional(10.),
-                style::ON_ACCENT,
+                style::on_accent(fill),
             );
         }
         let screen = ui.ctx().screen_rect();

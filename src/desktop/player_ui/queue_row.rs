@@ -119,8 +119,8 @@ pub(super) fn track_row(
             cover.right_bottom() - egui::vec2(5., 5.),
             egui::Vec2::splat(15.),
         );
-        ui.painter()
-            .circle_filled(dot.center(), 7.5, style::accent_fill(ui));
+        let fill = style::accent_fill(ui);
+        ui.painter().circle_filled(dot.center(), 7.5, fill);
         icons::paint(
             ui,
             if status == Status::Playing {
@@ -129,7 +129,7 @@ pub(super) fn track_row(
                 "music"
             },
             dot.shrink(3.),
-            Color32::WHITE,
+            style::on_accent(fill),
         );
     }
     let mut controls = Vec::new();

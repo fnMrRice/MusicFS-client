@@ -9,6 +9,7 @@ pub(crate) use activation::handle_activation;
 pub(super) use thumbnail::Thumbnail;
 
 use super::{SystemAction, SystemSender, SystemState};
+use eframe::{egui::Color32, icon_data::IconDataExt};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
@@ -29,7 +30,7 @@ fn wide(text: &str) -> Vec<u16> {
 struct Window {
     main: HWND,
     sender: SystemSender,
-    icon: HICON,
+    icon: Cell<HICON>,
     taskbar_created: u32,
     registered: Cell<bool>,
     state: RefCell<menu::Presentation>,
@@ -41,6 +42,7 @@ struct Window {
 pub(crate) struct WindowsShell {
     hwnd: HWND,
     window: Box<Window>,
+    accent: Option<Color32>,
 }
 
 impl Window {
@@ -97,7 +99,7 @@ impl WindowsShell {
             let window = Box::new(Window {
                 main: main as HWND,
                 sender,
-                icon,
+                icon: Cell::new(icon),
                 activation: RegisterWindowMessageW(name.as_ptr()),
                 tasks,
                 locale: Cell::new(crate::i18n::locale()),
@@ -124,7 +126,11 @@ impl WindowsShell {
                 return Err(std::io::Error::last_os_error().to_string());
             }
             tray::register(hwnd, &window);
-            Ok(Self { hwnd, window })
+            Ok(Self {
+                hwnd,
+                window,
+                accent: None,
+            })
         }
     }
 
@@ -133,19 +139,51 @@ impl WindowsShell {
     }
 
     pub(crate) fn update(&mut self, state: &SystemState) {
+        let icon_changed = self.accent != Some(state.accent) && self.update_icon(state.accent);
         if self.window.locale.replace(state.locale) != state.locale {
             if let Some(tasks) = &self.window.tasks {
                 tasks.refresh();
             }
         }
         let next = menu::Presentation::from_state(state);
+        let tooltip_changed = self.window.state.borrow().tip != next.tip;
         if *self.window.state.borrow() != next {
-            let tooltip_changed = self.window.state.borrow().tip != next.tip;
             self.window.state.replace(next);
-            if tooltip_changed && self.window.registered.get() {
-                unsafe { tray::update_tip(self.hwnd, &self.window) };
-            }
         }
+        if (icon_changed || tooltip_changed) && self.window.registered.get() {
+            unsafe { tray::update(self.hwnd, &self.window) };
+        }
+    }
+
+    fn update_icon(&mut self, accent: Color32) -> bool {
+        let bytes = match crate::icons::app_icon(accent, 64).to_png_bytes() {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("MusicFS shell icon encoding failed: {error}");
+                return false;
+            }
+        };
+        unsafe {
+            let icon =
+                CreateIconFromResourceEx(bytes.as_ptr(), bytes.len() as u32, 1, 0x30000, 0, 0, 0);
+            if icon.is_null() {
+                eprintln!(
+                    "MusicFS shell icon update failed: {}",
+                    std::io::Error::last_os_error()
+                );
+                return false;
+            }
+            // winit 只设置 ICON_SMALL；任务栏和 Alt+Tab 还会单独读取 ICON_BIG。
+            SendMessageW(
+                self.window.main,
+                WM_SETICON,
+                ICON_BIG as usize,
+                icon as isize,
+            );
+            DestroyIcon(self.window.icon.replace(icon));
+        }
+        self.accent = Some(accent);
+        true
     }
 }
 
@@ -162,7 +200,13 @@ impl Drop for WindowsShell {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        unsafe { DestroyIcon(self.icon) };
+        unsafe {
+            let icon = self.icon.get();
+            if SendMessageW(self.main, WM_GETICON, ICON_BIG as usize, 0) == icon as isize {
+                SendMessageW(self.main, WM_SETICON, ICON_BIG as usize, 0);
+            }
+            DestroyIcon(icon);
+        }
     }
 }
 

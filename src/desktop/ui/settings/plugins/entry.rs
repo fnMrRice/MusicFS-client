@@ -105,9 +105,11 @@ pub(super) fn show(
                 for id in &reader.location_ids {
                     ui.monospace(format!("resource://{id}"));
                 }
-                ui.weak(tr(
-                    "在服务端的 resourceLocations 中配置此插件可读取的位置。",
-                ));
+                ui.weak(tr(if plugin.plugin.id == "musicfs.resource.local" {
+                    "在「配置」中查看和修改额外可读目录与可写目录。"
+                } else {
+                    "在服务端的 resourceLocations 中配置此插件可读取的位置。"
+                }));
             }
         }
         if purposes.contains("scraper") {
@@ -161,6 +163,9 @@ pub(super) fn show(
                 }
                 if instance.runtime_state == "pending_configuration" {
                     ui.weak(tr(match plugin.plugin.id.as_str() {
+                        super::super::sources::CD_ALBUM_PLUGIN => {
+                            "请选择「本地文件读取」插件授权的可读目录或其子目录。"
+                        }
                         "musicfs.plugin.source.localfiles" => {
                             "请从资源获取插件提供的位置中选择音乐目录。"
                         }

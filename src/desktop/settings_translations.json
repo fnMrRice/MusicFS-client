@@ -1,5 +1,6 @@
 {
   "目录标识": ["Directory ID","目錄識別碼","ディレクトリ ID"],
+  "在「配置」中查看和修改额外可读目录与可写目录。": ["Open Configure to view and edit additional readable and writable folders.","在「設定」中檢視與修改額外可讀目錄與可寫目錄。","「設定」で、追加の読み取り可能なフォルダーと書き込み可能なフォルダーを確認・編集できます。"],
   "服务端绝对路径": ["Absolute path on the server","伺服器絕對路徑","サーバー上の絶対パス"],
   "添加目录": ["Add directory","新增目錄","ディレクトリを追加"],
   "目录列表格式无效": ["Invalid directory list","目錄清單格式無效","ディレクトリ一覧の形式が無効です"],

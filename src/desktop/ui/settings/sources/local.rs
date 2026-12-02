@@ -80,7 +80,9 @@ impl Local {
                 }
             }
         });
-        if !ready {
+        if plugin_id == super::CD_ALBUM_PLUGIN && text(instance, "runtimeState") == "disabled" {
+            ui.weak(tr("此抓轨来源已禁用。可先设置目录，启用来源后再导入专辑。"));
+        } else if !ready && plugin_id != super::CD_ALBUM_PLUGIN {
             ui.weak(tr("本地音乐来源尚未就绪，请先在插件设置中启用并检查状态。"));
         }
         if config.roots.is_empty() {
@@ -136,9 +138,11 @@ impl Local {
                 self.editor = Some(editor);
             }
         }
-        if let Some(event) = self.editor.as_mut().and_then(|editor| {
-            editor.show(ui, svc, id, plugin_id == "musicfs.plugin.source.localfiles")
-        }) {
+        if let Some(event) = self
+            .editor
+            .as_mut()
+            .and_then(|editor| editor.show(ui, svc, id, plugin_id))
+        {
             self.editor = None;
             match event {
                 Event::Close => {}

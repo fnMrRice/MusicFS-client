@@ -37,8 +37,7 @@ impl Browser {
         instance: &str,
         roots: &[Root],
         selected: &mut Vec<(String, String, String)>,
-        cd_draft: bool,
-        resource_locations: bool,
+        plugin_id: &str,
     ) {
         if self.page.poll() {
             let page = self.page.value.take().unwrap();
@@ -70,10 +69,10 @@ impl Browser {
                 load = true;
             }
             ui.label(self.path.last().map(String::as_str).unwrap_or_else(|| {
-                tr(if resource_locations {
-                    "资源位置"
-                } else {
-                    "允许访问的目录"
+                tr(match plugin_id {
+                    super::super::CD_ALBUM_PLUGIN => "可读目录",
+                    "musicfs.plugin.source.localfiles" => "资源位置",
+                    _ => "允许访问的目录",
                 })
             }));
         });
@@ -126,12 +125,10 @@ impl Browser {
                     && self.page.error.is_none()
                     && self.revision.is_some()
                 {
-                    ui.weak(tr(if cd_draft && self.path.is_empty() {
-                        "请先在服务端为此抓轨来源授权可访问的目录。"
-                    } else if resource_locations && self.path.is_empty() {
-                        "暂无资源位置，请在服务端配置 resourceLocations。"
-                    } else {
-                        "此目录没有可浏览的子目录。"
+                    ui.weak(tr(match (self.path.is_empty(), plugin_id) {
+                        (true, super::super::CD_ALBUM_PLUGIN) => "请在插件管理的「本地文件读取」配置中添加可读目录。",
+                        (true, "musicfs.plugin.source.localfiles") => "暂无资源位置，请在服务端配置 resourceLocations。",
+                        _ => "此目录没有可浏览的子目录。",
                     }));
                 }
                 if self.next.is_some()

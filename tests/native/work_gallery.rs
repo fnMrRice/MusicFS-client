@@ -58,13 +58,19 @@ fn work_views_place_portrait_and_landscape_covers_in_the_chosen_layout() {
 }
 
 #[test]
-fn right_click_and_keyboard_menu_offer_actions_for_the_same_entry() {
+fn masonry_menu_fits_the_card_and_opens_with_mouse_or_accessibility() {
     use egui::accesskit::{Action, ActionRequest};
-    for secondary in [true, false] {
+    for pointer in [
+        Some(egui::PointerButton::Primary),
+        Some(egui::PointerButton::Secondary),
+        None,
+    ] {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
+        style::apply(&ctx, "dark", "default");
         let frame = |events| {
             let mut choice = None;
+            let mut card = Rect::NOTHING;
             let output = ctx.run(
                 egui::RawInput {
                     events,
@@ -74,19 +80,18 @@ fn right_click_and_keyboard_menu_offer_actions_for_the_same_entry() {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let (rect, response) =
                             ui.allocate_exact_size(egui::vec2(240., 110.), egui::Sense::click());
-                        choice = entry_actions(
-                            ui,
-                            response,
-                            rect.right_top() + egui::vec2(-34., 4.),
-                            "Album",
-                            true,
-                        );
+                        card = rect;
+                        choice = entry_actions(ui, response, rect, WorkView::Masonry, true);
                     });
                 },
             );
-            (output.platform_output.accesskit_update.unwrap(), choice)
+            (
+                output.platform_output.accesskit_update.unwrap(),
+                choice,
+                card,
+            )
         };
-        let (initial, _) = frame(vec![]);
+        let (initial, _, card) = frame(vec![]);
         let node = |tree: &egui::accesskit::TreeUpdate, label| {
             tree.nodes
                 .iter()
@@ -100,22 +105,41 @@ fn right_click_and_keyboard_menu_offer_actions_for_the_same_entry() {
                 data: None,
             })
         };
-        let events = if secondary {
-            let at = egui::pos2(22., 35.);
+        let (more_id, more_node) = initial
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(tr("作品操作")))
+            .unwrap();
+        let bounds = more_node.bounds().unwrap();
+        let more_rect = Rect::from_min_max(
+            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+        );
+        assert_eq!(more_rect.size(), egui::Vec2::splat(28.));
+        assert_eq!(
+            more_rect.right_top(),
+            card.right_top() + egui::vec2(-8., 8.)
+        );
+        let events = if let Some(pointer) = pointer {
+            let at = if pointer == egui::PointerButton::Primary {
+                more_rect.center()
+            } else {
+                card.center()
+            };
             let button = |pressed| egui::Event::PointerButton {
                 pos: at,
-                button: egui::PointerButton::Secondary,
+                button: pointer,
                 pressed,
                 modifiers: egui::Modifiers::NONE,
             };
             let _ = frame(vec![egui::Event::PointerMoved(at), button(true)]);
             vec![button(false)]
         } else {
-            vec![activate(node(&initial, "作品操作").unwrap())]
+            vec![activate(*more_id)]
         };
-        let (opened, choice) = frame(events);
+        let (opened, choice, _) = frame(events);
         assert!(choice.is_none());
-        let (settled, _) = frame(vec![]);
+        let (settled, _, _) = frame(vec![]);
         for label in ["查看详情", "搜索在线资料", "删除作品"] {
             assert!(
                 node(&opened, label)
@@ -127,7 +151,7 @@ fn right_click_and_keyboard_menu_offer_actions_for_the_same_entry() {
         let edit = node(&opened, "编辑作品资料")
             .or_else(|| node(&settled, "编辑作品资料"))
             .unwrap();
-        let (_, choice) = frame(vec![activate(edit)]);
+        let (_, choice, _) = frame(vec![activate(edit)]);
         assert!(matches!(choice, Some(EntryAction::Edit)));
     }
 }

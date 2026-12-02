@@ -1,3 +1,5 @@
+mod masonry;
+
 use crate::{
     i18n::tr,
     icons,
@@ -135,7 +137,13 @@ impl Gallery {
             let height = match view {
                 WorkView::List => 64.,
                 WorkView::Cards => cover_height + 62.,
-                WorkView::Masonry => cover_height + 8. + title_height(ui, &work.title, cell),
+                WorkView::Masonry => {
+                    cover_height
+                        + 8.
+                        + layout_lines(ui, &work.title, style::bold(ui, 15.), cell, 2)
+                            .size()
+                            .y
+                }
             };
             let at = egui::pos2(col as f32 * (cell + gap), bottoms[col]);
             tiles.push((
@@ -192,29 +200,30 @@ impl Gallery {
                 ),
             );
             let dark = ui.visuals().dark_mode;
-            let fill = if view == WorkView::Masonry {
-                Color32::TRANSPARENT
-            } else {
-                style::surface(dark)
-            };
-            let fill = style::interaction(ui, &response).color(
-                fill,
-                style::hovered(dark),
-                style::accent_soft(ui),
-            );
-            ui.painter().rect_filled(rect, 9, fill);
-            if response.has_focus() {
-                ui.painter().rect_stroke(
-                    rect,
-                    9,
-                    Stroke::new(2_f32, style::accent(ui)),
-                    StrokeKind::Inside,
+            let masonry = view == WorkView::Masonry;
+            if !masonry {
+                let fill = style::interaction(ui, &response).color(
+                    style::surface(dark),
+                    style::hovered(dark),
+                    style::accent_soft(ui),
                 );
+                ui.painter().rect_filled(rect, 9, fill);
+                if response.has_focus() {
+                    ui.painter().rect_stroke(
+                        rect,
+                        9,
+                        Stroke::new(2_f32, style::accent(ui)),
+                        StrokeKind::Inside,
+                    );
+                }
             }
-            if !artwork.paint_work(ui, cover, svc, work) {
+            let has_cover = artwork.paint_work(ui, cover, svc, work);
+            if !has_cover {
                 mark(ui, cover, type_icon(kind));
             }
-            if view == WorkView::List {
+            if masonry {
+                masonry::paint(ui, &response, cover, has_cover, &work.title);
+            } else if view == WorkView::List {
                 let text = Rect::from_min_max(
                     egui::pos2(cover.right() + 12., inner.top() + 2.),
                     egui::pos2(inner.right() - 34., inner.bottom()),
@@ -254,14 +263,10 @@ impl Gallery {
                     2,
                 );
             }
-            let at = if view == WorkView::List {
-                egui::pos2(inner.right() - 30., rect.center().y - 14.)
-            } else {
-                egui::pos2(cover.right() - 32., cover.top() + 4.)
-            };
-            if let Some(action) =
-                entry_actions(ui, response, at, &work.title, kind.id == "cd_album")
-            {
+            if !masonry {
+                response.clone().on_hover_text(&work.title);
+            }
+            if let Some(action) = entry_actions(ui, response, cover, view, kind.id == "cd_album") {
                 chosen = Some((action, work));
             }
         }
@@ -272,42 +277,52 @@ impl Gallery {
 fn entry_actions(
     ui: &mut egui::Ui,
     response: egui::Response,
-    menu_at: egui::Pos2,
-    title: &str,
+    cover: Rect,
+    view: WorkView,
     is_cd: bool,
 ) -> Option<EntryAction> {
-    let id = response.id;
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     let mut chosen = response.clicked().then_some(EntryAction::Open);
     response.context_menu(|ui| {
         if let Some(action) = menu(ui, is_cd) {
             chosen = Some(action);
         }
     });
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(title);
+    let menu_at = match view {
+        WorkView::List => response.rect.right_center() + egui::vec2(-38., -14.),
+        WorkView::Cards => cover.right_top() + egui::vec2(-32., 4.),
+        WorkView::Masonry => cover.right_top() + egui::vec2(-masonry::MENU_SIDE - 8., 8.),
+    };
     let mut overlay = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt(id.with("menu"))
+            .id_salt(response.id.with("menu"))
             .max_rect(Rect::from_min_size(menu_at, egui::vec2(28., 28.)))
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    let more = style::menu_button(&mut overlay, "⋯", |ui| menu(ui, is_cd));
+    let more = if view == WorkView::Masonry {
+        masonry::menu_button(&mut overlay, &response, |ui| menu(ui, is_cd))
+    } else {
+        style::menu_button(&mut overlay, "⋯", |ui| menu(ui, is_cd))
+    };
     more.response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("作品操作")));
-    more.response.on_hover_text(tr("作品操作"));
+    more.response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tr("作品操作"));
     more.inner.flatten().or(chosen)
 }
 
-fn title_height(ui: &egui::Ui, title: &str, width: f32) -> f32 {
-    let mut job = egui::text::LayoutJob::simple(
-        title.to_owned(),
-        style::bold(ui, 15.),
-        style::text(ui.visuals().dark_mode),
-        width,
-    );
-    job.wrap.max_rows = 2;
-    ui.fonts(|f| f.layout_job(job).size().y)
+fn layout_lines(
+    ui: &egui::Ui,
+    text: &str,
+    font: FontId,
+    width: f32,
+    rows: usize,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job =
+        egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, width.max(1.));
+    job.wrap.max_rows = rows;
+    ui.fonts(|f| f.layout_job(job))
 }
 
 pub(super) fn lines(
@@ -317,13 +332,11 @@ pub(super) fn lines(
     font: FontId,
     color: Color32,
     rows: usize,
-) -> f32 {
-    let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, rect.width().max(1.));
-    job.wrap.max_rows = rows;
-    let galley = ui.fonts(|f| f.layout_job(job));
-    let height = galley.size().y;
+) -> bool {
+    let galley = layout_lines(ui, text, font, rect.width(), rows);
+    let elided = galley.elided;
     ui.painter_at(rect).galley(rect.min, galley, color);
-    height
+    elided
 }
 
 #[cfg(test)]

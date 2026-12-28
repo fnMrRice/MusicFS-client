@@ -76,7 +76,7 @@ pub struct PlaybackFormat {
     pub bitrate_bps: Option<u32>,
 }
 
-/// 解码线程串行申请新尝试；返回的读取器从曲内目标时间开始。
+/// 解码线程串行申请新尝试。读取器从本次会话的目标时间开始，连续分曲以首曲起点为零。
 pub type Restart = Box<dyn FnMut(u64) -> Result<Box<dyn AudioReader>, String> + Send>;
 
 pub struct Media {
@@ -89,6 +89,24 @@ pub struct Media {
     pub seekable: bool,
     pub on_started: Box<dyn FnOnce() + Send>,
     pub on_close: Box<dyn FnOnce() + Send>,
+}
+
+/// 加载时从当前队列临时生成。后续分段不写入单首曲目的持久化资料。
+pub struct PlaybackRequest {
+    pub track: Track,
+    pub cue_next: Vec<CueRange>,
+    /// 创建会话后、打开音频流前需要定位到的曲内位置。
+    pub position_ms: u64,
+}
+
+impl From<Track> for PlaybackRequest {
+    fn from(track: Track) -> Self {
+        Self {
+            track,
+            cue_next: Vec::new(),
+            position_ms: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -256,7 +274,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(
-        loader: impl Fn(&Track) -> Result<Media, String> + Send + Sync + 'static,
+        loader: impl Fn(&PlaybackRequest) -> Result<Media, String> + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let (requests, receiver) = channel();
         let decoder = decode::Worker::new(loader)?;

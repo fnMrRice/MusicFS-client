@@ -6,7 +6,7 @@ mod toolbar_scroll;
 use super::{
     resource::{Pages, Resource},
     work_detail::Detail,
-    work_gallery as gallery, BrowseAction,
+    work_gallery as gallery, ActiveRecording, BrowseAction,
 };
 use crate::{
     i18n::tr,
@@ -78,6 +78,7 @@ impl Works {
         artwork: &mut Artwork,
         kind: &WorkType,
         view: &mut WorkView,
+        current: Option<ActiveRecording<'_>>,
     ) -> Option<BrowseAction> {
         if self.kind != kind.id {
             *self = Self {
@@ -92,7 +93,7 @@ impl Works {
                 ui.add_space(6.);
                 return egui::ScrollArea::vertical()
                     .id_salt(("work-detail", detail.id()))
-                    .show(ui, |ui| detail.show(ui, svc, artwork, kind))
+                    .show(ui, |ui| detail.show(ui, svc, artwork, kind, current))
                     .inner;
             }
         }
@@ -272,6 +273,7 @@ impl History {
         svc: Services<'_>,
         artwork: &mut Artwork,
         kind: &WorkType,
+        current: Option<ActiveRecording<'_>>,
     ) -> Option<BrowseAction> {
         if self.kind != kind.id {
             *self = Self {
@@ -291,7 +293,7 @@ impl History {
                     ..Default::default()
                 };
                 return detail
-                    .show(ui, svc, artwork, kind)
+                    .show(ui, svc, artwork, kind, current)
                     .map(|a| a.from_origin(&origin));
             }
         }

@@ -3,7 +3,8 @@ use crate::tests::{test_audio, track};
 
 #[test]
 fn playing_format_belongs_to_the_current_source() {
-    let worker = Worker::new(|track| {
+    let worker = Worker::new(|request| {
+        let track = &request.track;
         let mut media = test_audio(|| {});
         media.source_track_id = track.id.clone();
         if track.id == "second" {

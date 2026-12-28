@@ -34,7 +34,7 @@ pub(crate) fn test_audio(on_close: impl FnOnce() + Send + 'static) -> Media {
     test_audio_frames(800, on_close)
 }
 
-fn test_audio_frames(samples: u32, on_close: impl FnOnce() + Send + 'static) -> Media {
+pub(crate) fn test_audio_frames(samples: u32, on_close: impl FnOnce() + Send + 'static) -> Media {
     let rate: u32 = 8000;
     let mut wav = Vec::new();
     wav.extend_from_slice(b"RIFF");
@@ -81,7 +81,7 @@ fn decodes_and_seeks_wav_without_a_device() {
     })
     .unwrap();
     let generation = worker.cancel();
-    let seek = worker.load(generation, track("a")).unwrap();
+    let seek = worker.load(generation, track("a").into()).unwrap();
     let receive = || {
         worker
             .events

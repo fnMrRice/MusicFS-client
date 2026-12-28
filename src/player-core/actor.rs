@@ -1,5 +1,6 @@
 mod commands;
 mod queue;
+mod sequence;
 
 use crate::decode::{Event, Lifecycle, Worker};
 use crate::output::Output;
@@ -24,6 +25,10 @@ mod active_format_tests;
 #[path = "../../tests/native/playback_order.rs"]
 mod playback_order_tests;
 
+#[cfg(test)]
+#[path = "../../tests/native/cue_continuous.rs"]
+mod cue_continuous;
+
 pub fn run(receiver: Receiver<Request>, decoder: Worker) {
     let mut player = Actor::new(decoder);
     let mut saved = (
@@ -31,9 +36,11 @@ pub fn run(receiver: Receiver<Request>, decoder: Worker) {
         player.state.index,
     );
     loop {
+        let request = receiver.recv_timeout(Duration::from_millis(30));
+        // 命令到达前可能已跨越一处或多处 CUE 分界，先按最新输出时钟更新当前曲目。
         player.poll();
         player.save_queue(&mut saved);
-        match receiver.recv_timeout(Duration::from_millis(30)) {
+        match request {
             Ok(Request::Full(op, reply)) => {
                 let result = player.apply(op).map(|_| player.snapshot());
                 player.save_queue(&mut saved);
@@ -56,6 +63,8 @@ struct Actor {
     order: QueueOrder,
     decoder: Worker,
     generation: u64,
+    presentation_generation: u64,
+    sequence: Option<sequence::CueSequence>,
     revision: u64,
     seeks: Option<Sender<(u64, u64)>>,
     lifecycle: Option<Lifecycle>,
@@ -77,6 +86,8 @@ impl Actor {
             order: QueueOrder::default(),
             decoder,
             generation: 0,
+            presentation_generation: 0,
+            sequence: None,
             revision: 0,
             seeks: None,
             lifecycle: None,
@@ -100,7 +111,7 @@ impl Actor {
         let track = self.state.index.and_then(|i| self.state.queue.get(i));
         Presentation {
             instance: self.instance,
-            generation: self.generation,
+            generation: self.presentation_generation,
             title: track.map(|t| t.title.clone()),
             artists: track.map(|t| t.artists.clone()).unwrap_or_default(),
             source_id: self.state.active_source_track_id.clone(),
@@ -119,7 +130,11 @@ impl Actor {
                 self.state.playback_mode,
                 PlaybackMode::RepeatOne | PlaybackMode::Shuffle
             );
-        if repeats_on_end || self.order.can_next(&self.state) {
+        let remaining = self
+            .sequence
+            .as_ref()
+            .map_or(0, |s| s.remaining().len() - 1);
+        if repeats_on_end || self.order.can_next_after(&self.state, remaining) {
             self.fades.duration(self.fades.track_ms)
         } else {
             0
@@ -174,6 +189,8 @@ impl Actor {
         self.output.detach(fade_ms);
         self.state.output = Default::default();
         self.generation = self.decoder.cancel();
+        self.presentation_generation += 1;
+        self.sequence = None;
         self.seeks = None;
         if !drain_tail && fade_ms == 0 {
             self.output = Output::default();
@@ -193,37 +210,6 @@ impl Actor {
         }
         self.order.select(index, &self.state);
         self.start(index, false)
-    }
-
-    fn start(&mut self, index: usize, drain_tail: bool) -> Result<(), String> {
-        let track: Track = self
-            .state
-            .queue
-            .get(index)
-            .ok_or("Queue index is out of range.")?
-            .clone();
-        let fade = if self.seeks.is_some() {
-            self.fades.duration(self.fades.track_ms)
-        } else {
-            0
-        };
-        self.reset_media(drain_tail, fade);
-        self.revision = 0;
-        self.state.index = Some(index);
-        self.state.position_ms = 0;
-        self.state.duration_ms = track.duration_ms;
-        self.state.status = Status::Loading;
-        self.state.error = None;
-        match self.decoder.load(self.generation, track) {
-            Ok(seeks) => {
-                self.seeks = Some(seeks);
-                Ok(())
-            }
-            Err(error) => {
-                self.fail(error.clone());
-                Err(error)
-            }
-        }
     }
 
     fn play(&mut self) -> Result<(), String> {
@@ -278,11 +264,12 @@ impl Actor {
         } else {
             position_ms
         };
+        let origin = self.sequence.as_ref().map_or(0, |s| s.origin_ms());
         let revision = self.revision + 1;
         self.seeks
             .as_ref()
             .ok_or("No active playback.")?
-            .send((revision, target))
+            .send((revision, origin + target))
             .map_err(|_| "Decoder is unavailable.")?;
         self.revision = revision;
         self.fade_in_ms = if self.paused {
@@ -318,25 +305,58 @@ impl Actor {
             self.fail(error);
             return;
         }
+        let ended = !self.paused && self.output.ended();
         if let Some(clock) = &self.output.clock {
             self.state.status = self.output.status(self.paused);
-            self.state.position_ms = clock.position_ms();
-            if self.lifecycle.as_ref().is_some_and(|l| l.time_restart) {
-                if let Some((_, end)) = self.state.seek_range_ms {
-                    self.state.position_ms = self.state.position_ms.min(end);
-                }
+            let started = clock.started();
+            if let Err(error) = self.update_position(clock.position_ms()) {
+                self.fail(error);
+                return;
             }
-            if clock.started() {
+            if started {
                 if let Some(started) = self.lifecycle.as_mut().and_then(|l| l.started.take()) {
                     started();
                 }
             }
         }
-        if !self.paused && self.output.ended() {
+        if ended {
+            if self
+                .sequence
+                .as_ref()
+                .is_some_and(|s| s.remaining().len() > 1)
+            {
+                self.fail("CUE stream ended before its last track.".into());
+                return;
+            }
             if let Err(error) = self.advance(true) {
                 self.fail(error);
             }
         }
+    }
+
+    fn prepare_output(
+        &mut self,
+        clock: &crate::pcm::Clock,
+        duration_ms: Option<u64>,
+        seekable: bool,
+    ) -> Result<(), String> {
+        self.state.seek_range_ms = self
+            .lifecycle
+            .as_ref()
+            .and_then(|l| l.seek_range_ms)
+            .filter(|(start, end)| seekable && start < end);
+        self.state.seekable = self.state.seek_range_ms.is_some();
+        self.state.duration_ms = duration_ms.or(self.state.duration_ms);
+        self.update_position(clock.position_ms())?;
+        clock
+            .fades
+            .incoming_ms
+            .store(self.fade_in_ms, Ordering::Relaxed);
+        clock
+            .fades
+            .track_tail_ms
+            .store(self.track_tail_ms(), Ordering::Release);
+        Ok(())
     }
 
     fn handle(&mut self, event: Event) -> Result<(), String> {
@@ -358,14 +378,7 @@ impl Actor {
                 if revision != self.revision {
                     return Ok(());
                 }
-                clock
-                    .fades
-                    .incoming_ms
-                    .store(self.fade_in_ms, Ordering::Relaxed);
-                clock
-                    .fades
-                    .track_tail_ms
-                    .store(self.track_tail_ms(), Ordering::Release);
+                self.prepare_output(&clock, duration_ms, seekable)?;
                 self.output.attach(
                     *source,
                     clock,
@@ -375,13 +388,6 @@ impl Actor {
                     self.output_device.as_deref(),
                 )?;
                 self.state.output = self.output.capabilities(&self.processing);
-                self.state.seek_range_ms = self
-                    .lifecycle
-                    .as_ref()
-                    .and_then(|l| l.seek_range_ms)
-                    .filter(|(start, end)| seekable && start < end);
-                self.state.seekable = self.state.seek_range_ms.is_some();
-                self.state.duration_ms = duration_ms.or(self.state.duration_ms);
                 self.state.status = self.output.status(self.paused);
                 Ok(())
             }

@@ -1,6 +1,6 @@
 use super::{
     cd::{self, Album, Recording, Version},
-    queue_track, style, tr, BrowseAction, PackageAudio, Work, WorkType,
+    queue_track, style, tr, ActiveRecording, BrowseAction, PackageAudio, Work, WorkType,
 };
 use eframe::egui::{self, Ui};
 
@@ -102,7 +102,12 @@ fn paint_text(ui: &Ui, rect: egui::Rect, text: &str, color: egui::Color32, style
     );
 }
 
-pub(super) fn show(ui: &mut Ui, pack: &PackageAudio, album: &mut Album) -> Option<BrowseAction> {
+pub(super) fn show(
+    ui: &mut Ui,
+    pack: &PackageAudio,
+    album: &mut Album,
+    current: Option<ActiveRecording<'_>>,
+) -> Option<BrowseAction> {
     let mut action = None;
     ui.horizontal_wrapped(|ui| {
         let mut selected = album.current;
@@ -210,9 +215,22 @@ pub(super) fn show(ui: &mut Ui, pack: &PackageAudio, album: &mut Album) -> Optio
                     play.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, can_play, title)
                     });
+                    let active = current.filter(|item| {
+                        source.map(String::as_str) == Some(item.source) && item.cue == track.cue
+                    });
+                    if let Some(item) = active {
+                        ui.painter().rect_filled(
+                            rect.expand2(egui::vec2(3., 0.)),
+                            4,
+                            style::accent_soft(ui),
+                        );
+                        ui.ctx().accesskit_node_builder(play.id, |node| {
+                            node.set_description(tr(item.state));
+                        });
+                    }
                     let ink = if !can_play {
                         style::muted(ui.visuals().dark_mode)
-                    } else if play.hovered() || play.has_focus() {
+                    } else if active.is_some() || play.hovered() || play.has_focus() {
                         style::accent(ui)
                     } else {
                         ui.visuals().text_color()

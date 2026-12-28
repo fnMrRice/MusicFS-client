@@ -109,12 +109,23 @@ impl QueueOrder {
     }
 
     pub fn can_next(&self, state: &PlayerSnapshot) -> bool {
+        self.can_next_after(state, 0)
+    }
+
+    // 合并连续 CUE 前只预览顺序，等实际播放到分界时再消耗优先项。
+    pub fn follows(&self, index: usize, steps: usize) -> bool {
+        self.priority
+            .get(steps - 1)
+            .is_none_or(|&i| i == index + steps)
+    }
+
+    pub fn can_next_after(&self, state: &PlayerSnapshot, steps: usize) -> bool {
         state.index.is_some_and(|i| {
-            !self.priority.is_empty()
+            self.priority.len() > steps
                 || match state.playback_mode {
                     PlaybackMode::Shuffle => state.queue.len() > 1,
                     PlaybackMode::RepeatAll => true,
-                    _ => i + 1 < state.queue.len(),
+                    _ => i + steps + 1 < state.queue.len(),
                 }
         })
     }

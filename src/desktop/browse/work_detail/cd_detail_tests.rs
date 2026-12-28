@@ -35,9 +35,10 @@ fn work(discs: Vec<AlbumDisc>) -> Work {
     .unwrap()
 }
 
-fn frames(
-    pack: &PackageAudio,
-) -> impl Fn(&mut Album, Vec<egui::Event>) -> (TreeUpdate, Option<BrowseAction>) + '_ {
+fn frames<'a>(
+    pack: &'a PackageAudio,
+    current: Option<ActiveRecording<'a>>,
+) -> impl Fn(&mut Album, Vec<egui::Event>) -> (TreeUpdate, Option<BrowseAction>) + 'a {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     style::apply(&ctx, "dark", "default");
@@ -50,7 +51,7 @@ fn frames(
             },
             |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    action = show(ui, pack, album);
+                    action = show(ui, pack, album, current);
                 });
             },
         );
@@ -189,7 +190,7 @@ fn disc_tabs_play_only_the_selected_disc_in_track_order_and_skip_missing_sources
             AlbumDisc::default(),
         ]),
     );
-    let frame = frames(&pack);
+    let frame = frames(&pack, None);
     let (tree, _) = frame(&mut album, vec![]);
     let (tree, _) = frame(&mut album, click(&tree, "Disc 2"));
     assert_eq!(album.current, 2);
@@ -243,7 +244,7 @@ fn cue_rows_play_independent_ranges_from_one_file_and_keep_the_original() {
     assert!(whole.cue.is_none());
     assert_eq!(whole.duration_ms, Some(10_000));
 
-    let frame = frames(&pack);
+    let frame = frames(&pack, None);
     let (tree, _) = frame(&mut album, vec![]);
     for duration in ["0:03", "0:06"] {
         assert!(tree.nodes.iter().any(|(_, n)| n.value() == Some(duration)));
@@ -298,5 +299,55 @@ fn cue_ranges_share_alternate_encodings_but_not_other_discs() {
     let copy = Album::from_work(&pack, &work);
     for track in &copy.discs[&1] {
         assert_eq!(queue_recording(track, &pack, "").unwrap().id, "portable");
+    }
+}
+
+#[test]
+fn cue_highlight_follows_the_active_segment_and_the_opened_source() {
+    use musicfs_player_core::Status;
+    let pack = package(vec![node("Disc 1", "flac", "whole-disc")]);
+    let work = split_disc(&pack.audio[0].relative_path());
+    let mut album = Album::from_work(&pack, &work);
+    let first = queue_recording(&album.discs[&1][0], &pack, "").unwrap();
+    let last = queue_recording(&album.discs[&1][1], &pack, "").unwrap();
+    let whole = queue_track(&pack.audio[0]).unwrap();
+    let source = Some("whole-disc");
+    for (status, id, track, expected) in [
+        (
+            Status::Loading,
+            source,
+            &first,
+            Some(("Intro", tr("正在加载…"))),
+        ),
+        (
+            Status::Playing,
+            source,
+            &last,
+            Some(("Finale", tr("正在播放"))),
+        ),
+        (
+            Status::Paused,
+            source,
+            &last,
+            Some(("Finale", tr("已暂停"))),
+        ),
+        (Status::Playing, source, &whole, None),
+        (Status::Playing, Some("another-copy"), &last, None),
+        (Status::Playing, None, &last, None),
+        (Status::Idle, source, &last, None),
+        (Status::Ended, source, &last, None),
+        (Status::Error, source, &last, None),
+    ] {
+        let current = ActiveRecording::new(status, id, Some(track));
+        let (tree, _) = frames(&pack, current)(&mut album, vec![]);
+        let marked = tree
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| {
+                let title = node.label()?;
+                matches!(title, "Intro" | "Finale").then_some((title, node.description()?))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(marked, expected.as_slice(), "{status:?} {id:?}");
     }
 }

@@ -8,7 +8,7 @@ mod work_gallery;
 mod works;
 
 use eframe::egui;
-use musicfs_player_core::Track;
+use musicfs_player_core::{CueRange, Status, Track};
 use musicfs_server_adapter::{ServerSession, WorkType};
 use tokio::runtime::Handle;
 
@@ -17,6 +17,33 @@ use self::{
     resource::Resource,
     works::{History, Works},
 };
+
+#[derive(Clone, Copy)]
+pub(crate) struct ActiveRecording<'a> {
+    source: &'a str,
+    cue: Option<CueRange>,
+    state: &'static str,
+}
+
+impl<'a> ActiveRecording<'a> {
+    pub(crate) fn new(
+        status: Status,
+        source: Option<&'a str>,
+        track: Option<&Track>,
+    ) -> Option<Self> {
+        let state = match status {
+            Status::Playing => "正在播放",
+            Status::Paused => "已暂停",
+            Status::Loading => "正在加载…",
+            Status::Idle | Status::Ended | Status::Error => return None,
+        };
+        Some(Self {
+            source: source.filter(|id| !id.is_empty())?,
+            cue: track?.cue,
+            state,
+        })
+    }
+}
 
 pub enum BrowseAction {
     IgnoreSource(String),
@@ -119,6 +146,7 @@ impl BrowseUi {
         artwork: &mut crate::ui::Artwork,
         type_id: &str,
         view: &mut crate::model::WorkView,
+        current: Option<ActiveRecording<'_>>,
     ) -> Option<BrowseAction> {
         let kind = self
             .types
@@ -126,7 +154,7 @@ impl BrowseUi {
             .as_ref()?
             .iter()
             .find(|t| t.id == type_id)?;
-        self.works.show(ui, svc, artwork, kind, view)
+        self.works.show(ui, svc, artwork, kind, view, current)
     }
 
     pub fn history(
@@ -135,6 +163,7 @@ impl BrowseUi {
         svc: crate::ui::Services<'_>,
         artwork: &mut crate::ui::Artwork,
         type_id: &str,
+        current: Option<ActiveRecording<'_>>,
     ) -> Option<BrowseAction> {
         let kind = self
             .types
@@ -142,6 +171,6 @@ impl BrowseUi {
             .as_ref()?
             .iter()
             .find(|t| t.id == type_id)?;
-        self.history.show(ui, svc, artwork, kind)
+        self.history.show(ui, svc, artwork, kind, current)
     }
 }

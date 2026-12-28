@@ -93,7 +93,7 @@ fn cue_decodes_sequential_mp3_with_no_content_length_before_and_after_seek() {
     })
     .unwrap();
     let seek = worker
-        .load(worker.cancel(), segment(75, Some(300)))
+        .load(worker.cancel(), segment(75, Some(300)).into())
         .unwrap();
     let receive = || {
         worker
@@ -153,7 +153,7 @@ fn cue_uses_server_duration_and_restarts_at_relative_time_without_local_seeking(
     })
     .unwrap();
     let seek = worker
-        .load(worker.cancel(), segment(75, Some(300)))
+        .load(worker.cancel(), segment(75, Some(300)).into())
         .unwrap();
     let receive = || {
         worker
@@ -205,8 +205,8 @@ fn cue_change_track_while_seeking_closes_the_superseded_stream() {
     let (resume, release) = mpsc::channel();
     let release = Arc::new(Mutex::new(release));
     let (closed, wait_for_close) = mpsc::channel();
-    let worker = Worker::new(move |track| {
-        let cue = track.cue.expect("Unexpected whole file playback");
+    let worker = Worker::new(move |request| {
+        let cue = request.track.cue.expect("Unexpected whole file playback");
         let closed = closed.clone();
         let mut media = test_audio(move || {
             let _ = closed.send(cue.start_frames);
@@ -226,7 +226,7 @@ fn cue_change_track_while_seeking_closes_the_superseded_stream() {
     })
     .unwrap();
     let first = worker.cancel();
-    let seek = worker.load(first, segment(0, Some(75))).unwrap();
+    let seek = worker.load(first, segment(0, Some(75)).into()).unwrap();
     let receive = || worker.events.recv_timeout(Duration::from_secs(3)).unwrap();
     let (_, Event::Opened(lease)) = receive() else {
         panic!("Missing first lease")
@@ -235,7 +235,7 @@ fn cue_change_track_while_seeking_closes_the_superseded_stream() {
     seek.send((1, 50)).unwrap();
     wait_for_seek.recv_timeout(Duration::from_secs(3)).unwrap();
     let second = worker.cancel();
-    let _active = worker.load(second, segment(75, None)).unwrap();
+    let _active = worker.load(second, segment(75, None).into()).unwrap();
     drop(lease);
     assert_eq!(
         wait_for_close.recv_timeout(Duration::from_secs(3)).unwrap(),

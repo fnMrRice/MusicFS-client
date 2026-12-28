@@ -233,7 +233,8 @@ fn mini(ui: &mut egui::Ui, player: &Player, now: &Presentation, visible: &Atomic
 
 #[derive(Default)]
 struct LyricsState {
-    key: Option<(u64, u64, String)>,
+    key: Option<(u64, String)>,
+    generation: u64,
     request: Option<Task<Lyrics>>,
     result: Option<Result<Lyrics, String>>,
     search: Option<LyricsSearch>,
@@ -247,22 +248,19 @@ impl LyricsState {
         runtime: &Handle,
         server: &ServerSession,
     ) {
-        let key = now
-            .source_id
-            .as_ref()
-            .map(|id| (now.instance, now.generation, id.clone()));
+        let key = now.source_id.as_ref().map(|id| (now.instance, id.clone()));
+        if self.generation != now.generation {
+            self.generation = now.generation;
+            self.search = None;
+        }
         if key != self.key {
             self.key = key;
             self.result = None;
             self.search = None;
             self.request = now.source_id.clone().map(|id| {
                 let server = server.clone();
-                let cue = now.cue;
                 Task::spawn(runtime, ui.ctx(), async move {
-                    server
-                        .lyrics(&id)
-                        .await
-                        .map(|raw| Lyrics::parse(raw).for_cue(cue))
+                    server.lyrics(&id).await.map(Lyrics::parse)
                 })
             });
         }
@@ -292,7 +290,11 @@ impl LyricsState {
         ui.add_space(10.);
         match self.result.as_ref() {
             Some(Ok(Lyrics::Timed(lines))) => {
-                let next = lines.partition_point(|l| l.time_ms <= now.position_ms);
+                let (lines, next) = Lyrics::window(lines, now.cue, now.position_ms);
+                if lines.is_empty() {
+                    ui.vertical_centered(|ui| ui.weak(tr("当前曲目暂无歌词")));
+                    return;
+                }
                 let current = next.checked_sub(1).map(|i| &lines[i]);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.vertical_centered(|ui| {

@@ -68,7 +68,7 @@ fn scrolling_the_work_gallery_keeps_the_toolbar_in_place_and_clickable() {
         };
         ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                works.show(ui, svc, &mut art, &kind, view);
+                works.show(ui, svc, &mut art, &kind, view, None);
             });
         })
         .platform_output

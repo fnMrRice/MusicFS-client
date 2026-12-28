@@ -32,7 +32,7 @@ impl Actor {
                 if self.state.playback_mode != mode {
                     self.state.playback_mode = mode;
                     self.order.reset_shuffle(&self.state);
-                    self.update_track_tail();
+                    self.reconcile_sequence()?;
                 }
                 Ok(())
             }

@@ -1,5 +1,5 @@
 use crate::pcm::{Block, Clock, PcmSource};
-use crate::{AudioReader, Media, PlaybackFormat, Track};
+use crate::{AudioReader, Media, PlaybackFormat, PlaybackRequest};
 use rodio::{Decoder, Source};
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,7 +40,7 @@ pub enum Event {
 type SeekRequest = (u64, u64);
 struct Job {
     generation: u64,
-    track: Track,
+    request: PlaybackRequest,
     seeks: Receiver<SeekRequest>,
 }
 
@@ -52,7 +52,7 @@ pub struct Worker {
 
 impl Worker {
     pub fn new(
-        loader: impl Fn(&Track) -> Result<Media, String> + Send + 'static,
+        loader: impl Fn(&PlaybackRequest) -> Result<Media, String> + Send + 'static,
     ) -> Result<Self, String> {
         let (jobs, incoming) = channel::<Job>();
         let (send, events) = channel();
@@ -66,7 +66,7 @@ impl Worker {
                         continue;
                     }
                     let result =
-                        loader(&job.track).and_then(|media| decode(&job, &active, &send, media));
+                        loader(&job.request).and_then(|media| decode(&job, &active, &send, media));
                     if let Err(error) = result {
                         let _ = send.send((job.generation, Event::Failed(error)));
                     }
@@ -84,12 +84,16 @@ impl Worker {
         self.generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    pub fn load(&self, generation: u64, track: Track) -> Result<Sender<SeekRequest>, String> {
+    pub fn load(
+        &self,
+        generation: u64,
+        request: PlaybackRequest,
+    ) -> Result<Sender<SeekRequest>, String> {
         let (seeks, receiver) = channel();
         self.jobs
             .send(Job {
                 generation,
-                track,
+                request,
                 seeks: receiver,
             })
             .map_err(|_| "Decoder is unavailable.")?;
@@ -176,7 +180,7 @@ fn decode(
     } else {
         decoder.total_duration().map(|d| d.as_millis() as u64)
     };
-    let mut seek = (0, 0);
+    let mut seek = (0, job.request.position_ms);
     while current() {
         let (revision, origin_ms) = seek;
         if revision != 0 {

@@ -36,7 +36,8 @@ impl Actor {
             return self.select(index);
         }
         let index = self.state.queue.len();
-        self.enqueue(vec![track], false)?;
+        // 紧接着会切换到新曲，避免为旧曲再打开一次包含新曲的连续流。
+        self.insert_tracks(vec![track], false)?;
         self.select(index)
     }
 
@@ -60,6 +61,11 @@ impl Actor {
     }
 
     pub(super) fn enqueue(&mut self, tracks: Vec<Track>, next: bool) -> Result<(), String> {
+        self.insert_tracks(tracks, next)?;
+        self.reconcile_sequence()
+    }
+
+    fn insert_tracks(&mut self, tracks: Vec<Track>, next: bool) -> Result<(), String> {
         let mut tracks = distinct(tracks)?;
         if tracks.is_empty() {
             return Ok(());
@@ -80,7 +86,6 @@ impl Actor {
                 self.state.duration_ms = self.state.queue[0].duration_ms;
             }
         }
-        self.update_track_tail();
         Ok(())
     }
 
@@ -110,8 +115,7 @@ impl Actor {
         } else if current.is_some_and(|i| i > index) {
             self.state.index = current.map(|i| i - 1);
         }
-        self.update_track_tail();
-        Ok(())
+        self.reconcile_sequence()
     }
 
     fn insert_next(&mut self, mut tracks: Vec<Track>) {

@@ -2,7 +2,7 @@ mod cd;
 mod cd_rows;
 mod source_row;
 
-use super::{resource::Resource, work_gallery as gallery, BrowseAction};
+use super::{resource::Resource, work_gallery as gallery, ActiveRecording, BrowseAction};
 use crate::ui::style::ComboBoxMotion;
 use crate::{
     i18n::tr,
@@ -60,6 +60,7 @@ impl Detail {
         svc: Services<'_>,
         artwork: &mut Artwork,
         kind: &WorkType,
+        current: Option<ActiveRecording<'_>>,
     ) -> Option<BrowseAction> {
         self.data.poll();
         if !self.data.started {
@@ -205,7 +206,7 @@ impl Detail {
         };
         ui.push_id(&copy.id, |ui| {
             if let Some((_, album)) = self.cd.as_mut().filter(|(_, a)| !a.discs.is_empty()) {
-                let action = cd_rows::show(ui, copy, album);
+                let action = cd_rows::show(ui, copy, album, current);
                 if !album.unlisted.is_empty() {
                     // 整轨 CUE 的原始文件仍可按目录播放，避免把已关联的分轨重复列出。
                     let local = egui::CollapsingHeader::new(tr("本地副本"))

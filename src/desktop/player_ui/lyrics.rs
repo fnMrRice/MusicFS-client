@@ -35,26 +35,20 @@ fn timestamp(tag: &str) -> Option<u64> {
 }
 
 impl Lyrics {
-    // 歌词按源文件保存，分段播放时将区间内的时间戳改到曲内时间轴。
-    pub fn for_cue(self, cue: Option<CueRange>) -> Self {
-        let Some(cue) = cue else { return self };
-        let Self::Timed(mut lines) = self else {
-            return self;
-        };
-        let start = cue.start_ms();
-        let end = cue.end_frames.map(|frame| u64::from(frame) * 1000 / 75);
-        lines.retain_mut(|line| {
-            if line.time_ms < start || end.is_some_and(|end| line.time_ms >= end) {
-                return false;
-            }
-            line.time_ms -= start;
-            true
-        });
-        if lines.is_empty() {
-            Self::Empty
+    // 连续播放共用源文件歌词。只查询当前曲目内的行，保留后续曲目的原始时间戳。
+    pub fn window(lines: &[Line], cue: Option<CueRange>, position_ms: u64) -> (&[Line], usize) {
+        let (visible, now) = if let Some(cue) = cue {
+            let at = |frame| (u64::from(frame) * 1000).div_ceil(75);
+            let start = at(cue.start_frames);
+            let first = lines.partition_point(|l| l.time_ms < start);
+            let end = cue.end_frames.map_or(lines.len(), |frame| {
+                lines.partition_point(|l| l.time_ms < at(frame))
+            });
+            (&lines[first..end], start.saturating_add(position_ms))
         } else {
-            Self::Timed(lines)
-        }
+            (lines, position_ms)
+        };
+        (visible, visible.partition_point(|l| l.time_ms <= now))
     }
 
     pub fn parse(raw: Option<String>) -> Self {
@@ -149,14 +143,21 @@ mod tests {
             start_frames: 75,
             end_frames: Some(225),
         };
-        let Lyrics::Timed(lines) = Lyrics::parse(Some(raw.into())).for_cue(Some(cue)) else {
+        let Lyrics::Timed(lines) = Lyrics::parse(Some(raw.into())) else {
             panic!("Expected timed lyrics")
         };
-        assert_eq!(
-            lines.iter().map(|l| l.time_ms).collect::<Vec<_>>(),
-            [0, 1500]
-        );
-        assert_eq!(lines[0].parts[0].as_ref(), "Current");
+        let (current, next) = Lyrics::window(&lines, Some(cue), 0);
+        assert_eq!((current.len(), next), (2, 1));
+        assert_eq!(current[0].parts[0].as_ref(), "Current");
+        assert_eq!(Lyrics::window(&lines, Some(cue), 1500).1, 2);
+        let tail = CueRange {
+            start_frames: 225,
+            end_frames: None,
+        };
+        let (current, next) = Lyrics::window(&lines, Some(tail), 0);
+        assert_eq!((current.len(), next), (1, 1));
+        assert_eq!(current[0].parts[0].as_ref(), "Next");
+        assert_eq!(Lyrics::window(&lines, None, 0).0.len(), 4);
     }
     #[test]
     fn untimed_text_and_missing_lyrics_are_distinct() {

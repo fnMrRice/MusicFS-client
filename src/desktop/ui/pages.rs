@@ -10,6 +10,14 @@ use eframe::egui;
 impl SignedUi {
     pub(super) fn page(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
         let screen = self.screen.clone();
+        // 复用播放栏快照，音源以实际打开的版本为准，分曲区间取自当前队列项。
+        let current = || {
+            crate::browse::ActiveRecording::new(
+                self.player.status(),
+                self.player.current_source_id(),
+                self.player.current_track(),
+            )
+        };
         let query = match screen {
             Screen::IgnoredTracks => {
                 self.ignored_sources_page(ui, svc);
@@ -57,6 +65,7 @@ impl SignedUi {
                                 svc,
                                 &mut self.catalog.artwork,
                                 &self.history_type,
+                                current(),
                             )
                         })
                         .inner;
@@ -140,6 +149,7 @@ impl SignedUi {
                     &mut self.catalog.artwork,
                     &id,
                     &mut self.work_windows.view,
+                    current(),
                 );
                 self.browse_action(ui.ctx(), svc, q);
                 return;

@@ -1,5 +1,5 @@
 use musicfs_player_core::{
-    Media, PlaybackFormat, Player, PlayerCommand, Restart, Track, SUPPORTED_MIMES,
+    Media, PlaybackFormat, PlaybackRequest, Player, PlayerCommand, Restart, SUPPORTED_MIMES,
 };
 use musicfs_server_adapter::ServerSession;
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,7 @@ impl Connection {
     pub async fn from_session(server: ServerSession) -> Result<Self, String> {
         let playback = server.clone();
         let runtime = Handle::current();
-        match Player::new(move |track| load(&runtime, &playback, track)) {
+        match Player::new(move |request| load(&runtime, &playback, request)) {
             Ok(player) => Ok(Self {
                 server,
                 player,
@@ -40,17 +40,28 @@ impl Connection {
 }
 
 // 在播放器的加载线程打开授权的固定音频表示。设备线程只消费 PCM。
-fn load(runtime: &Handle, server: &ServerSession, track: &Track) -> Result<Media, String> {
+fn load(
+    runtime: &Handle,
+    server: &ServerSession,
+    request: &PlaybackRequest,
+) -> Result<Media, String> {
+    let track = &request.track;
     let source = track.source_track_id.as_deref().unwrap_or_default();
-    let lease = runtime.block_on(server.create_playback(
+    let mut lease = runtime.block_on(server.create_playback(
         if track.source_only { "" } else { &track.id },
         source,
         track.forced_source_track_id.as_deref(),
         track.cue,
-        &[],
+        &request.cue_next,
         SUPPORTED_MIMES,
     ))?;
-    let reader = match server.open_audio_reader(&lease) {
+    // 编排改变时从当前曲目重新协商，先恢复曲内位置，避免读取已失效的前缀。
+    let positioned = if request.position_ms > 0 {
+        runtime.block_on(server.seek_playback(&mut lease, request.position_ms))
+    } else {
+        Ok(())
+    };
+    let reader = match positioned.and_then(|()| server.open_audio_reader(&lease)) {
         Ok(reader) => reader,
         Err(error) => {
             let _ = runtime.block_on(server.close_playback(&lease));

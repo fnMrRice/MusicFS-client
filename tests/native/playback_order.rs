@@ -252,9 +252,9 @@ fn silent_wav_ends_on_the_default_output_in_each_mode() {
         PlaybackMode::Shuffle,
     ] {
         let (audible, events) = std::sync::mpsc::channel();
-        let player = Player::new(move |track| {
+        let player = Player::new(move |request| {
             let event = audible.clone();
-            let id = track.id.clone();
+            let id = request.track.id.clone();
             let mut media = test_audio(|| {});
             media.on_started = Box::new(move || {
                 let _ = event.send(id);

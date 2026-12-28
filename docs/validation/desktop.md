@@ -1,5 +1,18 @@
 # 桌面播放器验证
 
+## 切歌淡出淡入
+
+在 Client 仓库根目录运行以下测试。合成 WAV 经过实际解码、DSP 和输出队列，由测试线程拉取 PCM，测试无需声卡。
+
+```sh
+cargo test --locked -p musicfs-player-core -- fade_tests cue_continuous
+cargo test --locked -p musicfs-desktop --bin musicfs-desktop track_fade
+```
+
+- [CUE 曲界测试](../../tests/native/cue_fades.rs)使用 8 kHz 单声道和三首各 1 个 CUE 帧的短曲，逐个检查 320 个采样帧。两处分界在第 106 和 213 帧，按 0 起算。开启淡变时检查短曲两侧增益，关闭或设置为 0 毫秒时对照原始振幅。
+- [切歌测试](../../tests/native/track_transitions.rs)覆盖普通文件自然播放、手动切换文件和 CUE 分段、暂停恢复、连续跳过和删除待播曲目。
+- [设置测试](../../tests/native/fade_settings.rs)通过 AccessKit 操作开关和三个时长控件，核对上下限、独立取值和保存重启后的恢复结果。
+
 ## 2026-11-30 作品视图与 CD 专辑建档
 
 - 在独立的 Windows 服务实例中操作桌面原生控件，给 CD 抓轨来源添加允许的目录，选择子目录并点击「自动配置」。创建后从 Server 读回了 CUE 的专辑名和曲名、EAC 日志的 TOC、JPEG 封面和可播放音轨，再次新建时恢复了上次的目录。

@@ -1,5 +1,8 @@
 mod devices;
 mod effects;
+#[cfg(test)]
+#[path = "../../../../tests/native/fade_settings.rs"]
+mod fade_settings;
 use super::{HostAction, Services};
 use crate::{
     i18n::tr,

@@ -109,6 +109,42 @@ mod tests {
     }
 
     #[test]
+    fn cue_tracks_and_selected_index_survive_disk_restore_alongside_the_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || {
+            let player = Player::new(|_| Err("No device in test".into())).unwrap();
+            attach(&player, "cue", dir.path()).unwrap();
+            player
+        };
+        let file: Track = serde_json::from_value(serde_json::json!({
+            "id":"audio","sourceOnly":true,"sourceTrackId":"src","title":"File","artists":[]
+        }))
+        .unwrap();
+        let mut first = file.clone();
+        first.cue = Some(musicfs_player_core::CueRange {
+            start_frames: 0,
+            end_frames: Some(225),
+        });
+        let mut last = file.clone();
+        last.cue = Some(musicfs_player_core::CueRange {
+            start_frames: 225,
+            end_frames: None,
+        });
+        let player = open();
+        player
+            .set_queue(vec![file, first.clone(), last.clone(), last.clone()], 3)
+            .unwrap();
+        drop(player);
+        let restored = open().snapshot().unwrap();
+        assert_eq!(restored.status, Status::Idle);
+        assert_eq!(restored.index, Some(2));
+        assert_eq!(restored.queue.len(), 3);
+        assert_eq!(restored.queue[0].cue, None);
+        assert_eq!(restored.queue[1].cue, first.cue);
+        assert_eq!(restored.queue[2].cue, last.cue);
+    }
+
+    #[test]
     fn queue_and_origins_are_restored_from_disk_without_playing_or_sharing_between_servers() {
         let dir = tempfile::tempdir().unwrap();
         let open = |server| {

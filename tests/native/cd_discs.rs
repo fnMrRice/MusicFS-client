@@ -6,8 +6,11 @@ async fn inspect_create_import_edit_and_clear_multi_disc_album() {
     let discs = json!([
         {"number":1,"tracks":[{"number":1,"composer":"A","title":"First","source":"CD1/01.flac"}]},
         {"number":2,"coverImage":image,"tracks":[
-            {"number":1,"composer":"","title":"Second","source":"CD2/01.flac"},
-            {"number":2,"composer":"","title":"Unlinked"}
+            {"number":1,"composer":"","title":"Second","source":"CD2/01.flac",
+             "cue":{"startFrames":0,"endFrames":225}},
+            {"number":2,"composer":"","title":"Final","source":"CD2/01.flac",
+             "cue":{"startFrames":225}},
+            {"number":3,"composer":"","title":"Unlinked"}
         ]}
     ]);
     let selection =
@@ -100,7 +103,11 @@ async fn inspect_create_import_edit_and_clear_multi_disc_album() {
     };
     let created = session.create_cd_album(&input, "create").await.unwrap();
     assert_eq!(created.discs[1].cover_image.as_deref(), Some(image));
-    assert!(created.discs[1].tracks[1].source.is_empty());
+    let tracks = &created.discs[1].tracks;
+    assert_eq!(tracks[0].cue.unwrap().end_frames, Some(225));
+    assert_eq!(tracks[1].cue.unwrap().start_frames, 225);
+    assert_eq!(tracks[1].cue.unwrap().end_frames, None);
+    assert!(tracks[2].source.is_empty());
     let preview = session.preview_cd("album", &location).await.unwrap();
     session
         .confirm_cd("album", &preview.preview_id, "import")
@@ -137,11 +144,28 @@ fn candidate(tracks: Value) -> CdCandidate {
 }
 
 #[test]
+fn cue_malformed_ranges_never_turn_into_whole_file_bindings() {
+    for cue in [
+        json!(null),
+        json!({"startFrames":75,"endFrames":null}),
+        json!({"startFrames":75,"endFrames":75}),
+        json!({"startFrames":6480000}),
+        json!({"startFrames":0,"endFrames":6480001}),
+        json!({"startFrames":0,"endFrame":75}),
+    ] {
+        let data =
+            json!({"number":1,"composer":"","title":"Segment","source":"album.flac","cue":cue});
+        assert!(serde_json::from_value::<crate::cd_album::DiscTrack>(data).is_err());
+    }
+}
+
+#[test]
 fn scraped_discs_keep_sources_and_covers_only_for_unambiguous_matches() {
     let mut input = CdAlbumInput {
         discs: serde_json::from_value(json!([
             {"number":0,"coverImage":"image","tracks":[
-                {"number":1,"composer":"Credit","title":"Original","source":"01.flac"}
+                {"number":1,"composer":"Credit","title":"Original","source":"01.flac",
+                 "cue":{"startFrames":75,"endFrames":225}}
             ]}
         ]))
         .unwrap(),
@@ -162,6 +186,8 @@ fn scraped_discs_keep_sources_and_covers_only_for_unambiguous_matches() {
     assert!(single.discs[0].tracks[0].source.is_empty());
     assert_eq!(single.discs[0].tracks[1].composer, "Credit");
     assert_eq!(single.discs[0].tracks[1].source, "01.flac");
+    assert_eq!(single.discs[0].tracks[1].cue.unwrap().start_frames, 75);
+    assert!(single.discs[0].tracks[0].cue.is_none());
     let set = candidate(json!([
         {"disc":1,"number":1,"title":"First"},
         {"disc":2,"number":1,"title":"Second","composer":"B"}
@@ -171,6 +197,7 @@ fn scraped_discs_keep_sources_and_covers_only_for_unambiguous_matches() {
     assert!(input.disc_toc.is_none());
     for disc in &input.discs {
         assert!(disc.tracks[0].source.is_empty());
+        assert!(disc.tracks[0].cue.is_none());
         assert!(disc.cover_image.is_none());
     }
     input.discs[1].tracks[0].source = "CD2/01.flac".into();

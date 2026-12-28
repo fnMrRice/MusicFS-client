@@ -1,6 +1,7 @@
 use super::{tests::node, *};
 use crate::browse::work_detail::AudioNode;
-use musicfs_server_adapter::cd_album::{AlbumDisc, DiscTrack};
+use egui::accesskit::{Action, ActionRequest, TreeUpdate};
+use musicfs_server_adapter::cd_album::{AlbumDisc, CueRange, DiscTrack};
 
 fn package(audio: Vec<AudioNode>) -> PackageAudio {
     PackageAudio {
@@ -19,6 +20,7 @@ fn disc(number: u16, source: &str) -> AlbumDisc {
             title: format!("Title {number}"),
             composer: "A-B".into(),
             source: source.into(),
+            cue: None,
         }],
         cover_image: None,
     }
@@ -31,6 +33,43 @@ fn work(discs: Vec<AlbumDisc>) -> Work {
         "discs":discs, "revision":1
     }))
     .unwrap()
+}
+
+fn frames(
+    pack: &PackageAudio,
+) -> impl Fn(&mut Album, Vec<egui::Event>) -> (TreeUpdate, Option<BrowseAction>) + '_ {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    style::apply(&ctx, "dark", "default");
+    move |album, events| {
+        let mut action = None;
+        let output = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    action = show(ui, pack, album);
+                });
+            },
+        );
+        (output.platform_output.accesskit_update.unwrap(), action)
+    }
+}
+
+fn click(tree: &TreeUpdate, label: &str) -> Vec<egui::Event> {
+    let target = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(label))
+        .unwrap_or_else(|| panic!("Missing control: {label}"))
+        .0;
+    vec![egui::Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target,
+        data: None,
+    })]
 }
 
 #[test]
@@ -120,7 +159,6 @@ fn cue_track_list_is_visible_without_playing_the_whole_file_for_each_track() {
 
 #[test]
 fn disc_tabs_play_only_the_selected_disc_in_track_order_and_skip_missing_sources() {
-    use egui::accesskit::{Action, ActionRequest, TreeUpdate};
     let mut last = node("CD2", "wav", "last");
     last.filename = "03. Last.wav".into();
     let pack = package(vec![
@@ -151,37 +189,7 @@ fn disc_tabs_play_only_the_selected_disc_in_track_order_and_skip_missing_sources
             AlbumDisc::default(),
         ]),
     );
-    let ctx = egui::Context::default();
-    ctx.enable_accesskit();
-    style::apply(&ctx, "dark", "default");
-    let frame = |album: &mut Album, events| {
-        let mut action = None;
-        let output = ctx.run(
-            egui::RawInput {
-                events,
-                ..Default::default()
-            },
-            |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    action = show(ui, &pack, album);
-                });
-            },
-        );
-        (output.platform_output.accesskit_update.unwrap(), action)
-    };
-    let click = |tree: &TreeUpdate, label: &str| {
-        let target = tree
-            .nodes
-            .iter()
-            .find(|(_, n)| n.label() == Some(label))
-            .unwrap()
-            .0;
-        vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Action::Click,
-            target,
-            data: None,
-        })]
-    };
+    let frame = frames(&pack);
     let (tree, _) = frame(&mut album, vec![]);
     let (tree, _) = frame(&mut album, click(&tree, "Disc 2"));
     assert_eq!(album.current, 2);
@@ -196,8 +204,99 @@ fn disc_tabs_play_only_the_selected_disc_in_track_order_and_skip_missing_sources
     assert_eq!(queue[0].title, "Title 2");
     assert_eq!(queue[1].title, "Finale");
     assert!(queue.iter().all(|t| t.source_only));
+    assert!(queue
+        .iter()
+        .all(|t| t.cue.is_none() && t.duration_ms == Some(10_000)));
     let (tree, _) = frame(&mut album, click(&tree, tr("未编号")));
     assert_eq!(album.current, 0);
     let (_, action) = frame(&mut album, click(&tree, tr("播放此碟")));
     assert!(action.is_none());
+}
+
+fn split_disc(source: &str) -> Work {
+    let mut disc = disc(1, source);
+    disc.tracks[0].title = "Intro".into();
+    disc.tracks[0].cue = Some(CueRange {
+        start_frames: 75,
+        end_frames: Some(300),
+    });
+    disc.tracks.push(DiscTrack {
+        number: 2,
+        title: "Finale".into(),
+        source: source.into(),
+        cue: Some(CueRange {
+            start_frames: 300,
+            end_frames: None,
+        }),
+        ..Default::default()
+    });
+    work(vec![disc])
+}
+
+#[test]
+fn cue_rows_play_independent_ranges_from_one_file_and_keep_the_original() {
+    let pack = package(vec![node("Disc 1", "flac", "whole-disc")]);
+    let work = split_disc(&pack.audio[0].relative_path());
+    let mut album = Album::from_work(&pack, &work);
+    assert_eq!(album.unlisted, [0].into());
+    let whole = queue_track(&pack.audio[0]).unwrap();
+    assert!(whole.cue.is_none());
+    assert_eq!(whole.duration_ms, Some(10_000));
+
+    let frame = frames(&pack);
+    let (tree, _) = frame(&mut album, vec![]);
+    for duration in ["0:03", "0:06"] {
+        assert!(tree.nodes.iter().any(|(_, n)| n.value() == Some(duration)));
+    }
+    for (title, start, end, duration) in [
+        ("Intro", 75, Some(300), 3_000),
+        ("Finale", 300, None, 6_000),
+    ] {
+        let (_, action) = frame(&mut album, click(&tree, title));
+        let Some(BrowseAction::Play(item)) = action else {
+            panic!("Expected track playback")
+        };
+        assert_eq!(item.id, "whole-disc");
+        assert_eq!(item.source_track_id.as_deref(), Some("whole-disc"));
+        assert_eq!(item.title, title);
+        let cue = item.cue.unwrap();
+        assert_eq!((cue.start_frames, cue.end_frames), (start, end));
+        assert_eq!(item.duration_ms, Some(duration));
+    }
+    let (_, action) = frame(&mut album, click(&tree, tr("播放此碟")));
+    let Some(BrowseAction::PlayAll(queue)) = action else {
+        panic!("Expected disc playback")
+    };
+    assert_eq!(queue.len(), 2);
+    assert_eq!(queue[0].id, queue[1].id);
+    assert_eq!(queue[0].cue.unwrap().end_frames, Some(300));
+    assert_eq!(queue[1].cue.unwrap().start_frames, 300);
+    assert_eq!(queue[1].cue.unwrap().end_frames, None);
+}
+
+#[test]
+fn cue_ranges_share_alternate_encodings_but_not_other_discs() {
+    let mut pack = package(vec![
+        node("Disc 1/FLAC", "flac", "lossless"),
+        node("MP3/CD1", "mp3", "portable"),
+        node("Disc 2", "wav", "other"),
+    ]);
+    pack.audio[1].duration_ms = None;
+    let work = split_disc(&pack.audio[0].relative_path());
+    let album = Album::from_work(&pack, &work);
+    assert_eq!(album.formats, ["FLAC", "MP3"]);
+    let tracks = &album.discs[&1];
+    let first = queue_recording(&tracks[0], &pack, "MP3").unwrap();
+    let last = queue_recording(&tracks[1], &pack, "MP3").unwrap();
+    assert_eq!(first.id, "portable");
+    assert_eq!(last.id, "portable");
+    assert_eq!(first.duration_ms, Some(3_000));
+    assert_eq!(last.duration_ms, None);
+    assert_eq!(last.cue.unwrap().start_frames, 300);
+    assert_eq!(album.unlisted.len(), 3);
+    pack.audio.remove(0);
+    let copy = Album::from_work(&pack, &work);
+    for track in &copy.discs[&1] {
+        assert_eq!(queue_recording(track, &pack, "").unwrap().id, "portable");
+    }
 }

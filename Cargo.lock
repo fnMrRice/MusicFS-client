@@ -2812,10 +2812,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "musicfs-media-types"
+version = "0.56.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "musicfs-player-core"
 version = "0.56.0"
 dependencies = [
  "fastrand",
+ "musicfs-media-types",
  "rodio",
  "serde",
 ]
@@ -2829,6 +2837,7 @@ dependencies = [
  "image",
  "log",
  "mime",
+ "musicfs-media-types",
  "reqwest",
  "serde",
  "serde_json",

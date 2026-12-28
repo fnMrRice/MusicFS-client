@@ -5,6 +5,7 @@ edition = "2021"
 license = "GPL-3.0-only"
 
 [dependencies]
+musicfs-media-types = { path = "../media-types" }
 bytes = "1"
 futures-util = { version = "0.3", features = ["sink"] }
 image.workspace = true

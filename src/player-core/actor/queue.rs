@@ -9,8 +9,13 @@ fn distinct(tracks: Vec<Track>) -> Result<Vec<Track>, String> {
         if track.id.is_empty() {
             return Err("Missing track identifier.".into());
         }
-        let (id, version) = track.queue_key();
-        if seen.insert((id.to_owned(), version.map(str::to_owned))) {
+        let (id, version, cue) = track.queue_key();
+        if cue.is_some_and(|range| {
+            !range.is_valid() || !track.source_only || version.is_none_or(str::is_empty)
+        }) {
+            return Err("Invalid CUE queue entry.".into());
+        }
+        if seen.insert((id.to_owned(), version.map(str::to_owned), cue)) {
             unique.push(track);
         }
     }
@@ -40,12 +45,12 @@ impl Actor {
             return self.command(PlayerCommand::Clear);
         }
         let target = tracks.get(start).ok_or("Queue index is out of range.")?;
-        let (id, version) = target.queue_key();
+        let (id, version, cue) = target.queue_key();
         let selected = (id.to_owned(), version.map(str::to_owned));
         let queue = distinct(tracks)?;
         let start = queue
             .iter()
-            .position(|t| t.queue_key() == (&selected.0, selected.1.as_deref()))
+            .position(|t| t.queue_key() == (&selected.0, selected.1.as_deref(), cue))
             .unwrap();
         self.state.queue = Arc::new(queue);
         self.state.index = Some(start);

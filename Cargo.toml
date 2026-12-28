@@ -1,5 +1,5 @@
 [workspace]
-members = ["src/app", "src/server-adapter", "src/player-core"]
+members = ["src/app", "src/server-adapter", "src/player-core", "src/media-types"]
 resolver = "2"
 
 [workspace.package]

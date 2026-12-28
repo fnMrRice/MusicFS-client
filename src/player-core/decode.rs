@@ -14,6 +14,7 @@ pub struct Lifecycle {
     pub source_id: String,
     pub format: PlaybackFormat,
     pub seek_range_ms: Option<(u64, u64)>,
+    pub time_restart: bool,
 }
 
 impl Drop for Lifecycle {
@@ -138,6 +139,7 @@ fn decode(
         source_id: media.source_track_id,
         format: media.format,
         seek_range_ms: media.seek_range_ms,
+        time_restart: media.restart.is_some(),
     };
     let current = || job.generation == active.load(Ordering::Acquire);
     if !current() {
@@ -150,27 +152,47 @@ fn decode(
     };
     emit(Event::Opened(lifecycle))?;
     let error = Arc::new(Mutex::new(None));
-    let input = BufReader::new(ObservedReader {
-        input: media.reader,
-        error: error.clone(),
-    });
-    let mut builder = Decoder::builder().with_data(input);
-    if let Some(bytes) = media.byte_length {
-        builder = builder.with_byte_len(bytes);
-    }
-    let seekable = media.seekable && media.byte_length.is_some();
-    let mut decoder = builder
-        .with_seekable(seekable)
-        .build()
-        .map_err(|e| format!("Audio decoding failed: {e}"))?;
-    let duration_ms = decoder.total_duration().map(|d| d.as_millis() as u64);
+    let mut restart = media.restart;
+    let byte_seekable = media.seekable && media.byte_length.is_some();
+    let seekable = byte_seekable || restart.is_some();
+    let open = |input| {
+        *error.lock().unwrap() = None;
+        let input = BufReader::new(ObservedReader {
+            input,
+            error: error.clone(),
+        });
+        let mut builder = Decoder::builder().with_data(input);
+        if let Some(bytes) = media.byte_length {
+            builder = builder.with_byte_len(bytes);
+        }
+        builder
+            .with_seekable(byte_seekable)
+            .build()
+            .map_err(|e| format!("Audio decoding failed: {e}"))
+    };
+    let mut decoder = open(media.reader)?;
+    let duration_ms = if restart.is_some() {
+        media.seek_range_ms.map(|(_, end)| end)
+    } else {
+        decoder.total_duration().map(|d| d.as_millis() as u64)
+    };
     let mut seek = (0, 0);
     while current() {
         let (revision, origin_ms) = seek;
         if revision != 0 {
-            decoder
-                .try_seek(Duration::from_millis(origin_ms))
-                .map_err(|e| format!("Audio seek failed: {e}"))?;
+            if let Some(reopen) = restart.as_mut() {
+                // 先释放旧的顺序流。新尝试已从目标时间开始，不能再做本地偏移。
+                drop(decoder);
+                let input = reopen(origin_ms)?;
+                if !current() {
+                    return Ok(());
+                }
+                decoder = open(input)?;
+            } else {
+                decoder
+                    .try_seek(Duration::from_millis(origin_ms))
+                    .map_err(|e| format!("Audio seek failed: {e}"))?;
+            }
         }
         let channels = decoder.channels();
         let rate = decoder.sample_rate();
@@ -224,7 +246,7 @@ fn decode(
                 if let Some(message) = error.lock().unwrap().take() {
                     return Err(message);
                 }
-                if ready.is_some() && revision == 0 {
+                if ready.is_some() && (revision == 0 || restart.is_some()) {
                     return Err("No audio samples were decoded.".into());
                 }
                 if let Some(ready) = ready.take() {

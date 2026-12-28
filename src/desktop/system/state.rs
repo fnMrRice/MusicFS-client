@@ -81,11 +81,19 @@ impl SystemState {
                 ..Self::default()
             };
         };
+        let mut id = format!("{instance}/{index}/{}", track.id);
+        // 替换队列时，同一位置可能仍指向同一文件的另一首曲目。
+        if let Some(cue) = track.cue {
+            id.push_str(&format!(
+                "/cue/{}/{}",
+                cue.start_frames,
+                cue.end_frames.unwrap_or_default()
+            ));
+        }
         Self {
             accent: crate::ui::style::ACCENT,
             track: Some(MediaTrack {
-                // 队列中的重复条目和不同登录会话均有独立的系统曲目标识。
-                id: format!("{instance}/{index}/{}", track.id),
+                id,
                 title: track.title.clone(),
                 artists: track.artists.clone(),
                 album: track.album.clone(),

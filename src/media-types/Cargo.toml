@@ -1,0 +1,11 @@
+[package]
+name = "musicfs-media-types"
+version.workspace = true
+edition = "2021"
+license = "GPL-3.0-only"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

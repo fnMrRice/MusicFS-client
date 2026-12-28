@@ -5,7 +5,7 @@ use crate::{
 };
 use eframe::egui;
 use musicfs_server_adapter::{
-    cd_album::{CdAlbumInput, CdInspection, Credit, NamedValue, WorkExternalId},
+    cd_album::{CdAlbumInput, CdInspection, Credit, CueRange, NamedValue, WorkExternalId},
     WorkType,
 };
 use std::collections::HashSet;
@@ -37,6 +37,7 @@ pub(super) fn clear_inspection(input: &mut CdAlbumInput, last: CdInspection) {
         // 新目录中同名的文件也可能属于其他录音。保留人工编辑的曲目，重新选择来源。
         for track in input.discs.iter_mut().flat_map(|disc| &mut disc.tracks) {
             track.source.clear();
+            track.cue = None;
         }
     }
     if input.title == last.title {
@@ -62,6 +63,36 @@ pub(super) fn clear_inspection(input: &mut CdAlbumInput, last: CdInspection) {
     }
 }
 
+fn validate_ranges(input: &CdAlbumInput) -> Result<(), String> {
+    let mut ranges = Vec::new();
+    for track in input.discs.iter().flat_map(|disc| &disc.tracks) {
+        if track.source.trim().is_empty() {
+            if track.cue.is_some() {
+                return Err(tr("请为 CUE 曲目关联音频。").into());
+            }
+            continue;
+        }
+        // 未指定区间的曲目占用整个文件。按路径和起点排序，保留编辑器中的曲序。
+        let range = track.cue.unwrap_or(CueRange {
+            start_frames: 0,
+            end_frames: None,
+        });
+        if !range.is_valid() {
+            return Err(tr("CUE 区间应在 24 小时内，终点须晚于起点。").into());
+        }
+        ranges.push((track.source.as_str(), range));
+    }
+    ranges.sort_unstable_by_key(|(path, range)| (*path, range.start_frames));
+    for pair in ranges.windows(2) {
+        let (source, prev) = pair[0];
+        let (next_source, next) = pair[1];
+        if source == next_source && prev.end_frames.is_none_or(|end| end > next.start_frames) {
+            return Err(tr("同一音频的曲目区间重叠，请检查关联音频。").into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn normalized(data: &CdAlbumInput, tags: &str) -> Result<CdAlbumInput, String> {
     let mut input = data.clone();
     input.tags.clear();
@@ -81,7 +112,6 @@ pub(super) fn normalized(data: &CdAlbumInput, tags: &str) -> Result<CdAlbumInput
         return Err(tr("每张专辑最多 99 张碟。").into());
     }
     let mut discs = HashSet::new();
-    let mut paths = HashSet::new();
     for disc in &mut input.discs {
         if disc.number > 999 || !discs.insert(disc.number) {
             return Err(tr("碟号请填写 0 至 999，每张碟使用不同的编号。").into());
@@ -90,9 +120,6 @@ pub(super) fn normalized(data: &CdAlbumInput, tags: &str) -> Result<CdAlbumInput
         for t in &mut disc.tracks {
             if !(1..=999).contains(&t.number) || !numbers.insert(t.number) {
                 return Err(tr("曲号请填写 1 至 999，同一张碟内的曲号应唯一。").into());
-            }
-            if !t.source.is_empty() && !paths.insert(t.source.as_str()) {
-                return Err(tr("每个音频文件只能关联一首曲目。").into());
             }
             t.title = t.title.trim().to_owned();
             t.composer = t.composer.trim().to_owned();
@@ -104,6 +131,7 @@ pub(super) fn normalized(data: &CdAlbumInput, tags: &str) -> Result<CdAlbumInput
             }
         }
     }
+    validate_ranges(&input)?;
     if serde_json::to_vec(&input.discs).map_or(true, |bytes| bytes.len() > 6 * 1024 * 1024) {
         return Err(tr("分碟资料超过 6 MiB，请缩小封面图片。").into());
     }

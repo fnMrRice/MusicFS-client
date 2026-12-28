@@ -8,6 +8,7 @@ fn idle() -> Presentation {
         title: None,
         artists: vec![],
         source_id: None,
+        cue: None,
         status: Status::Idle,
         position_ms: 0,
         duration_ms: None,

@@ -10,6 +10,7 @@ fn fixture() -> PlayerSnapshot {
         artist_ids: vec![],
         playback_origin: None,
         source_only: false,
+        cue: None,
         source_track_id: None,
         version_name: None,
         forced_source_track_id: None,
@@ -58,6 +59,30 @@ fn queue_entries_and_sessions_have_independent_system_identities() {
     assert_eq!(
         SystemState::from_snapshot(1, &snapshot, None),
         SystemState::default()
+    );
+}
+
+#[test]
+fn cue_segments_at_the_same_index_keep_independent_system_identities() {
+    let mut snapshot = fixture();
+    let mut id = |cue| {
+        Arc::make_mut(&mut snapshot.queue)[0].cue = cue;
+        SystemState::from_snapshot(1, &snapshot, None)
+            .track
+            .unwrap()
+            .id
+    };
+    let segment = musicfs_player_core::CueRange {
+        start_frames: 75,
+        end_frames: None,
+    };
+    assert_ne!(id(None), id(Some(segment)));
+    assert_ne!(
+        id(Some(segment)),
+        id(Some(musicfs_player_core::CueRange {
+            end_frames: Some(150),
+            ..segment
+        }))
     );
 }
 

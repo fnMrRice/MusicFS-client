@@ -92,6 +92,7 @@ impl Evidence {
                     artist_ids: vec![],
                     playback_origin: Some(origin.clone()),
                     source_only: self.track_id.is_none(),
+                    cue: None,
                     title: title.into(),
                     artists: self.artists.clone().unwrap_or_default(),
                     album: self.album.clone(),

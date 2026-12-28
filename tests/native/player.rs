@@ -8,12 +8,16 @@ use std::time::Duration;
 #[path = "output_switch.rs"]
 mod output_device_tests;
 
+#[path = "cue_player.rs"]
+mod cue_player;
+
 pub(crate) fn track(id: &str) -> Track {
     Track {
         id: id.into(),
         artist_ids: vec![],
         playback_origin: None,
         source_only: false,
+        cue: None,
         title: id.into(),
         artists: vec![],
         album: None,
@@ -58,6 +62,7 @@ fn test_audio_frames(samples: u32, on_close: impl FnOnce() + Send + 'static) -> 
         seek_range_ms: Some((0, u64::from(samples) * 1000 / u64::from(rate))),
         byte_length: Some(wav.len() as u64),
         reader: Box::new(Cursor::new(wav)),
+        restart: None,
         seekable: true,
         on_started: Box::new(|| {}),
         on_close: Box::new(on_close),

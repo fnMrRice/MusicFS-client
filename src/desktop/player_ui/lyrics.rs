@@ -1,3 +1,4 @@
+use musicfs_player_core::CueRange;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -34,6 +35,28 @@ fn timestamp(tag: &str) -> Option<u64> {
 }
 
 impl Lyrics {
+    // 歌词按源文件保存，分段播放时将区间内的时间戳改到曲内时间轴。
+    pub fn for_cue(self, cue: Option<CueRange>) -> Self {
+        let Some(cue) = cue else { return self };
+        let Self::Timed(mut lines) = self else {
+            return self;
+        };
+        let start = cue.start_ms();
+        let end = cue.end_frames.map(|frame| u64::from(frame) * 1000 / 75);
+        lines.retain_mut(|line| {
+            if line.time_ms < start || end.is_some_and(|end| line.time_ms >= end) {
+                return false;
+            }
+            line.time_ms -= start;
+            true
+        });
+        if lines.is_empty() {
+            Self::Empty
+        } else {
+            Self::Timed(lines)
+        }
+    }
+
     pub fn parse(raw: Option<String>) -> Self {
         let Some(raw) = raw.filter(|text| !text.trim().is_empty()) else {
             return Self::Empty;
@@ -118,6 +141,22 @@ mod tests {
         assert!(lines[1].parts.is_empty());
         assert!(Arc::ptr_eq(&lines[0].parts[0], &lines[2].parts[0]));
         assert_eq!(lines.partition_point(|l| l.time_ms <= 1250), 1);
+    }
+    #[test]
+    fn cue_lyrics_move_to_track_time_and_exclude_adjacent_tracks() {
+        let raw = "[00:00]Previous\n[00:01]Current\n[00:02.50]Last\n[00:03]Next";
+        let cue = CueRange {
+            start_frames: 75,
+            end_frames: Some(225),
+        };
+        let Lyrics::Timed(lines) = Lyrics::parse(Some(raw.into())).for_cue(Some(cue)) else {
+            panic!("Expected timed lyrics")
+        };
+        assert_eq!(
+            lines.iter().map(|l| l.time_ms).collect::<Vec<_>>(),
+            [0, 1500]
+        );
+        assert_eq!(lines[0].parts[0].as_ref(), "Current");
     }
     #[test]
     fn untimed_text_and_missing_lyrics_are_distinct() {

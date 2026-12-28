@@ -6,6 +6,7 @@ use std::time::Duration;
 
 pub use crate::cd_scraping::{CdCandidate, CdScraper, CdTrack};
 pub use crate::works::{Credit, NamedValue, WorkExternalId};
+pub use musicfs_media_types::CueRange;
 
 const PACKAGE_IMPORT_TIMEOUT_SECS: u64 = 15 * 60 + 10;
 const PACKAGE_DIRECTORY_TIMEOUT: Duration = Duration::from_secs(35);
@@ -69,6 +70,12 @@ pub struct DiscTrack {
     pub title: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    #[serde(
+        default,
+        deserialize_with = "CueRange::optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cue: Option<CueRange>,
 }
 
 impl CdLocation {

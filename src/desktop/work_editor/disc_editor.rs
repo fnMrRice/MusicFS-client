@@ -155,8 +155,11 @@ impl Editor {
             return;
         }
         let gap = 5.;
-        let with_sources =
-            !self.sources.is_empty() || disc.tracks.iter().any(|t| !t.source.is_empty());
+        let with_sources = !self.sources.is_empty()
+            || disc
+                .tracks
+                .iter()
+                .any(|t| !t.source.is_empty() || t.cue.is_some());
         let source_width = if with_sources {
             (ui.available_width() * 0.24).clamp(72., 148.)
         } else {
@@ -252,28 +255,46 @@ impl Editor {
     }
 }
 
+fn cue_time(frames: u32) -> String {
+    format!(
+        "{:02}:{:02}:{:02}",
+        frames / 4500,
+        frames / 75 % 60,
+        frames % 75
+    )
+}
+
 fn source_selector(
     ui: &mut Ui,
     track: &mut DiscTrack,
     paths: &[String],
     width: f32,
 ) -> egui::Response {
-    let caption = if track.source.is_empty() {
-        tr("未关联音频")
+    let caption = if let Some(cue) = track.cue {
+        format!("CUE {}", cue_time(cue.start_frames))
+    } else if track.source.is_empty() {
+        tr("未关联音频").to_owned()
     } else {
-        track.source.rsplit('/').next().unwrap_or_default()
+        track
+            .source
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
     };
     let response = egui::ComboBox::from_id_salt("track-source")
         .width(width)
         .truncate()
-        .selected_text(caption)
+        .selected_text(&caption)
         .show_ui(ui, |ui| {
             ui.set_max_width((ui.ctx().screen_rect().width() - 32.).clamp(72., 460.));
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             if ui
-                .selectable_value(&mut track.source, String::new(), tr("解除关联"))
+                .selectable_label(track.source.is_empty(), tr("解除关联"))
                 .clicked()
             {
+                track.source.clear();
+                track.cue = None;
                 ui.memory_mut(|m| m.close_popup());
             }
             for path in paths {
@@ -282,13 +303,30 @@ fn source_selector(
                     .on_hover_text(path)
                     .clicked()
                 {
-                    track.source.clone_from(path);
+                    if track.source != *path {
+                        track.source.clone_from(path);
+                        track.cue = None;
+                    }
                     ui.memory_mut(|m| m.close_popup());
                 }
             }
         })
         .response;
-    if track.source.is_empty() {
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_value(caption));
+    if let Some(cue) = track.cue {
+        response.on_hover_ui(|ui| {
+            let end = cue
+                .end_frames
+                .map(cue_time)
+                .unwrap_or_else(|| tr("文件末尾").into());
+            ui.label(format!(
+                "{}\nCUE {} – {end}",
+                track.source,
+                cue_time(cue.start_frames)
+            ));
+        })
+    } else if track.source.is_empty() {
         response
     } else {
         response.on_hover_text(&track.source)

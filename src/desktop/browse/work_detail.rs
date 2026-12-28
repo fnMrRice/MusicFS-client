@@ -292,6 +292,7 @@ fn queue_track(node: &AudioNode) -> Option<Track> {
         artist_ids: vec![],
         playback_origin: None,
         source_only: true,
+        cue: None,
         title: node.title.clone(),
         artists: node.artists.clone(),
         album: node.album.clone(),

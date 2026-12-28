@@ -65,6 +65,8 @@ fn queue_recording(track: &Recording, pack: &PackageAudio, prefer: &str) -> Opti
     let v = version(track, pack, prefer)?;
     let mut item = queue_track(&pack.audio[v.index])?;
     item.title.clone_from(&track.title);
+    item.cue = track.cue;
+    item.duration_ms = track.duration_ms(item.duration_ms);
     if !v.format.is_empty() {
         item.version_name = Some(v.format.clone());
     }
@@ -252,8 +254,8 @@ pub(super) fn show(ui: &mut Ui, pack: &PackageAudio, album: &mut Album) -> Optio
                         return;
                     }
                     label(ui, 52., &v.format, true);
-                    let duration = node
-                        .and_then(|n| n.duration_ms)
+                    let duration = track
+                        .duration_ms(node.and_then(|n| n.duration_ms))
                         .map(|n| format!("{}:{:02}", n / 60000, n / 1000 % 60))
                         .unwrap_or_else(|| "—".into());
                     label(ui, 44., &duration, true);

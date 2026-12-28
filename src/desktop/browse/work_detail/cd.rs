@@ -119,9 +119,17 @@ pub(super) struct Recording {
     pub number: Option<u16>,
     pub title: String,
     pub composer: String,
+    pub cue: Option<musicfs_player_core::CueRange>,
     pub versions: Vec<Version>,
     order: u32,
 }
+
+impl Recording {
+    pub fn duration_ms(&self, full_ms: Option<u64>) -> Option<u64> {
+        self.cue.map_or(full_ms, |cue| cue.duration_ms(full_ms))
+    }
+}
+
 pub(super) struct Album {
     pub discs: BTreeMap<u16, Vec<Recording>>,
     pub current: u16,
@@ -161,8 +169,10 @@ impl Album {
             by_path.insert(path.as_str(), version);
         }
         let mut bindings = HashMap::new();
+        let mut bound_paths = HashSet::new();
         for t in work.discs.iter().flat_map(|d| &d.tracks) {
-            if !t.source.is_empty() {
+            // 同一文件上的多个 CUE 区间只计一次绑定，仍可切换到对应的其他编码。
+            if !t.source.is_empty() && bound_paths.insert(t.source.as_str()) {
                 *bindings.entry(edition(&t.source)).or_insert(0) += 1;
             }
         }
@@ -172,13 +182,12 @@ impl Album {
             let mut rows = Vec::with_capacity(disc.tracks.len());
             for track in &disc.tracks {
                 let mut versions = Vec::new();
-                // 整轨 CUE 中多首曲目共用一个文件，空路径只展示资料，不猜测分轨。
+                // 空路径只展示资料，不猜测对应文件。
                 if !track.source.is_empty() {
                     let key = edition(&track.source);
                     let exact = by_path.get(track.source.as_str());
                     if let Some(v) = exact {
                         versions.push(v.clone());
-                        unlisted.remove(&v.index);
                     }
                     // 同名文件存在歧义，或用户分别绑定了不同版本时，只取明确选中的路径。
                     if bindings[&key] == 1 {
@@ -189,7 +198,6 @@ impl Album {
                                         index,
                                         format: format.clone(),
                                     });
-                                    unlisted.remove(&index);
                                 }
                             }
                         }
@@ -201,11 +209,18 @@ impl Album {
                             )
                         });
                     }
+                    // 分轨可单独点播，原始整轨文件仍保留在「本地副本」中。
+                    if track.cue.is_none() {
+                        for v in &versions {
+                            unlisted.remove(&v.index);
+                        }
+                    }
                 }
                 rows.push(Recording {
                     number: Some(track.number),
                     title: track.title.clone(),
                     composer: track.composer.clone(),
+                    cue: track.cue,
                     versions,
                     order: 0,
                 });
@@ -299,6 +314,7 @@ impl Album {
                     number,
                     title: title.to_owned(),
                     composer,
+                    cue: None,
                     versions: vec![Version {
                         index,
                         format: format.clone(),

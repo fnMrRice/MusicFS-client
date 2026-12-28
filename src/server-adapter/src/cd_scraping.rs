@@ -94,6 +94,7 @@ fn candidate_discs(tracks: &[CdTrack], original: &[AlbumDisc]) -> Vec<AlbumDisc>
                     track.composer.clone()
                 },
                 source: previous.map(|t| t.source.clone()).unwrap_or_default(),
+                cue: previous.and_then(|t| t.cue),
             });
         }
         result.push(disc);

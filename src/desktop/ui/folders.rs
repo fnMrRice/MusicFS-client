@@ -321,6 +321,7 @@ fn queue(t: &Recording) -> Track {
         artist_ids: vec![],
         playback_origin: None,
         source_only: false,
+        cue: None,
         source_track_id: Some(t.source_track_id.clone()),
         forced_source_track_id: Some(t.source_track_id.clone()),
         version_name: Some(t.display_name.clone()),

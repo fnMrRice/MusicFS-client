@@ -1,5 +1,8 @@
-use musicfs_player_core::{Media, PlaybackFormat, Player, PlayerCommand, Track, SUPPORTED_MIMES};
+use musicfs_player_core::{
+    Media, PlaybackFormat, Player, PlayerCommand, Restart, Track, SUPPORTED_MIMES,
+};
 use musicfs_server_adapter::ServerSession;
+use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 
 pub struct Connection {
@@ -43,6 +46,7 @@ fn load(runtime: &Handle, server: &ServerSession, track: &Track) -> Result<Media
         if track.source_only { "" } else { &track.id },
         source,
         track.forced_source_track_id.as_deref(),
+        track.cue,
         SUPPORTED_MIMES,
     ))?;
     let reader = match server.open_audio_reader(&lease) {
@@ -52,7 +56,21 @@ fn load(runtime: &Handle, server: &ServerSession, track: &Track) -> Result<Media
             return Err(error);
         }
     };
-    let started = (runtime.clone(), server.clone(), lease.clone());
+    // 首帧输出前可能已经发生定位。最近播放记录使用当前尝试，关闭仍按会话处理。
+    let active = Arc::new(Mutex::new(lease.clone()));
+    let restart: Option<Restart> = if lease.time_restart {
+        let (runtime, server, mut next) = (runtime.clone(), server.clone(), lease.clone());
+        let active = active.clone();
+        Some(Box::new(move |position_ms| {
+            runtime.block_on(server.seek_playback(&mut next, position_ms))?;
+            let reader = server.open_audio_reader(&next)?;
+            *active.lock().unwrap() = next.clone();
+            Ok(Box::new(reader))
+        }))
+    } else {
+        None
+    };
+    let started = (runtime.clone(), server.clone());
     let closing = (runtime.clone(), server.clone());
     Ok(Media {
         source_track_id: lease.source_id.clone(),
@@ -65,8 +83,10 @@ fn load(runtime: &Handle, server: &ServerSession, track: &Track) -> Result<Media
         seekable: reader.byte_seekable(),
         byte_length: reader.byte_length(),
         reader: Box::new(reader),
+        restart,
         on_started: Box::new(move || {
-            let (runtime, server, lease) = started;
+            let (runtime, server) = started;
+            let lease = active.lock().unwrap().clone();
             runtime.spawn(async move {
                 let _ = server.record_started(&lease).await;
             });

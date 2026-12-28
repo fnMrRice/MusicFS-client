@@ -257,8 +257,12 @@ impl LyricsState {
             self.search = None;
             self.request = now.source_id.clone().map(|id| {
                 let server = server.clone();
+                let cue = now.cue;
                 Task::spawn(runtime, ui.ctx(), async move {
-                    server.lyrics(&id).await.map(Lyrics::parse)
+                    server
+                        .lyrics(&id)
+                        .await
+                        .map(|raw| Lyrics::parse(raw).for_cue(cue))
                 })
             });
         }

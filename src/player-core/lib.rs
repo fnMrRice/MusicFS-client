@@ -14,6 +14,7 @@ mod processing;
 mod queue_order;
 mod routing;
 pub use devices::{device_channels, output_devices, OutputDeviceInfo};
+pub use musicfs_media_types::CueRange;
 pub use queue_order::PlaybackMode;
 
 #[cfg(test)]
@@ -75,8 +76,12 @@ pub struct PlaybackFormat {
     pub bitrate_bps: Option<u32>,
 }
 
+/// 解码线程串行申请新尝试；返回的读取器从曲内目标时间开始。
+pub type Restart = Box<dyn FnMut(u64) -> Result<Box<dyn AudioReader>, String> + Send>;
+
 pub struct Media {
     pub reader: Box<dyn AudioReader>,
+    pub restart: Option<Restart>,
     pub source_track_id: String,
     pub format: PlaybackFormat,
     pub seek_range_ms: Option<(u64, u64)>,
@@ -92,6 +97,12 @@ pub struct Track {
     pub id: String,
     #[serde(default)]
     pub source_only: bool,
+    #[serde(
+        default,
+        deserialize_with = "CueRange::optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cue: Option<CueRange>,
     pub title: String,
     pub artists: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -109,13 +120,13 @@ pub struct Track {
 
 impl Track {
     // 曲目级引用的版本为 0（None），具体来源使用服务端的稳定标识。
-    pub(crate) fn queue_key(&self) -> (&str, Option<&str>) {
+    pub(crate) fn queue_key(&self) -> (&str, Option<&str>, Option<CueRange>) {
         let version = if self.source_only {
             self.source_track_id.as_deref()
         } else {
             self.forced_source_track_id.as_deref()
         };
-        (&self.id, version)
+        (&self.id, version, self.cue)
     }
 
     pub fn cover(&self) -> Option<&str> {
@@ -228,6 +239,8 @@ pub struct Presentation {
     pub title: Option<String>,
     pub artists: Vec<String>,
     pub source_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cue: Option<CueRange>,
     pub status: Status,
     pub position_ms: u64,
     pub duration_ms: Option<u64>,

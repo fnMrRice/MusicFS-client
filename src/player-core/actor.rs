@@ -104,6 +104,7 @@ impl Actor {
             title: track.map(|t| t.title.clone()),
             artists: track.map(|t| t.artists.clone()).unwrap_or_default(),
             source_id: self.state.active_source_track_id.clone(),
+            cue: track.and_then(|t| t.cue),
             status: self.state.status,
             position_ms: self.state.position_ms,
             duration_ms: self.state.duration_ms,
@@ -272,7 +273,11 @@ impl Actor {
         if !(start..=end).contains(&position_ms) {
             return Err("Position is outside the seekable range.".into());
         }
-        let target = position_ms;
+        let target = if self.lifecycle.as_ref().is_some_and(|l| l.time_restart) {
+            position_ms.min(end.saturating_sub(1))
+        } else {
+            position_ms
+        };
         let revision = self.revision + 1;
         self.seeks
             .as_ref()
@@ -316,6 +321,11 @@ impl Actor {
         if let Some(clock) = &self.output.clock {
             self.state.status = self.output.status(self.paused);
             self.state.position_ms = clock.position_ms();
+            if self.lifecycle.as_ref().is_some_and(|l| l.time_restart) {
+                if let Some((_, end)) = self.state.seek_range_ms {
+                    self.state.position_ms = self.state.position_ms.min(end);
+                }
+            }
             if clock.started() {
                 if let Some(started) = self.lifecycle.as_mut().and_then(|l| l.started.take()) {
                     started();

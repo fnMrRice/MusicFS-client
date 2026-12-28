@@ -218,11 +218,11 @@ fn queue_identity_and_next_preserve_distinct_versions_and_current_playback() {
     assert_eq!(
         keys,
         [
-            ("current", None),
-            ("song", None),
-            ("song", Some("live")),
-            ("last", None),
-            ("second", Some("live"))
+            ("current", None, None),
+            ("song", None, None),
+            ("song", Some("live"), None),
+            ("last", None, None),
+            ("second", Some("live"), None)
         ]
     );
     actor.advance(true).unwrap();

@@ -1,4 +1,5 @@
 use futures_util::{SinkExt, StreamExt};
+use musicfs_media_types::CueRange;
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -20,6 +21,9 @@ pub struct StreamLease {
     pub bitrate_bps: Option<u32>,
     pub source_id: String,
     pub seek_range_ms: Option<(u64, u64)>,
+    pub cue: Option<CueRange>,
+    pub position_origin_ms: u64,
+    pub time_restart: bool,
     pub(crate) url: Url,
     pub(crate) byte_range: bool,
     pub(crate) closed: Arc<AtomicBool>,
@@ -54,7 +58,29 @@ struct Descriptor {
     dsp_execution: String,
     seek_mode: String,
     seekable_range: Option<SeekRange>,
+    #[serde(default, deserialize_with = "CueRange::optional")]
+    cue: Option<CueRange>,
+    position_origin_ms: u64,
     output_profile: Profile,
+}
+
+impl Descriptor {
+    fn matches_cue(&self, expected: Option<CueRange>) -> bool {
+        if self.cue != expected {
+            return false;
+        }
+        let Some(cue) = expected else { return true };
+        let Some(range) = &self.seekable_range else {
+            return false;
+        };
+        self.delivery_mode == "processed"
+            && self.seek_mode == "timeRestart"
+            && range.start_ms == 0
+            && self.position_origin_ms < range.end_ms
+            && cue
+                .duration_ms(None)
+                .is_none_or(|known| range.end_ms == known)
+    }
 }
 
 impl ServerSession {
@@ -111,8 +137,12 @@ impl ServerSession {
         track_id: &str,
         source_track_id: &str,
         forced_source_track_id: Option<&str>,
+        cue: Option<CueRange>,
         mimes: &[&str],
     ) -> Result<StreamLease> {
+        if cue.is_some_and(|c| !c.is_valid() || !track_id.is_empty()) {
+            return Err("Invalid CUE segment or source.".into());
+        }
         if let Some(id) = forced_source_track_id {
             check_id(id)?;
         }
@@ -125,7 +155,7 @@ impl ServerSession {
             self.playback_source(track_id, forced_source_track_id)
                 .await?
         };
-        let body = create_body(track_id, &source, forced_source_track_id, mimes);
+        let body = create_body(track_id, &source, forced_source_track_id, cue, mimes);
         let reply = self
             .command("POST", "/playback/sessions", Some(body))
             .await?;
@@ -135,51 +165,107 @@ impl ServerSession {
                 .ok_or("Missing MusicFS playback session.")?,
         )?
         .to_owned();
-        let result = (|| {
-            let d: Descriptor = serde_json::from_value(reply)
-                .map_err(|_| "Invalid MusicFS playback descriptor.")?;
-            check_id(&d.attempt_id)?;
-            let url = self.url(&format!(
-                "playback/sessions/{id}/attempts/{}/stream",
-                d.attempt_id
-            ));
-            if d.source_track_id != source
-                || d.session_id != id
-                || d.dsp_execution != "client"
-                || d.stream_url != url.path()
-                || !matches!(d.delivery_mode.as_str(), "proxy" | "processed")
-                || !matches!(d.seek_mode.as_str(), "byteRange" | "timeRestart" | "none")
-                || d.seekable_range
-                    .as_ref()
-                    .is_some_and(|r| r.start_ms > r.end_ms)
-                || d.output_profile.transport != "nativeHttp"
-                || !mimes
-                    .iter()
-                    .any(|mime| mime.split(';').next() == Some(d.output_profile.mime.as_str()))
-            {
-                return Err("Unsupported MusicFS playback descriptor.".into());
-            }
-            Ok(StreamLease {
-                id: id.clone(),
-                attempt_id: d.attempt_id,
-                source_id: d.source_track_id,
-                mime: d.output_profile.mime,
-                codec: d.output_profile.codec,
-                sample_rate: d.output_profile.sample_rate,
-                bitrate_bps: d.output_profile.bitrate_bps,
-                url,
-                byte_range: d.seek_mode == "byteRange",
-                seek_range_ms: d.seekable_range.map(|r| (r.start_ms, r.end_ms)),
-                owner: self.active.clone(),
-                closed: Arc::new(AtomicBool::new(false)),
-            })
-        })();
+        let result = self.parse_descriptor(reply, &id, &source, mimes, cue, 0);
         if result.is_err() {
             let _ = self
                 .command("DELETE", &format!("/playback/sessions/{id}"), None)
                 .await;
         }
         result
+    }
+
+    fn parse_descriptor(
+        &self,
+        reply: Value,
+        id: &str,
+        source: &str,
+        mimes: &[&str],
+        cue: Option<CueRange>,
+        origin: u64,
+    ) -> Result<StreamLease> {
+        let d: Descriptor =
+            serde_json::from_value(reply).map_err(|_| "Invalid MusicFS playback descriptor.")?;
+        check_id(&d.attempt_id)?;
+        let url = self.url(&format!(
+            "playback/sessions/{id}/attempts/{}/stream",
+            d.attempt_id
+        ));
+        if d.source_track_id != source
+            || d.session_id != id
+            || !d.matches_cue(cue)
+            || d.position_origin_ms != origin
+            || d.dsp_execution != "client"
+            || d.stream_url != url.path()
+            || !matches!(d.delivery_mode.as_str(), "proxy" | "processed")
+            || !matches!(d.seek_mode.as_str(), "byteRange" | "timeRestart" | "none")
+            || d.seekable_range
+                .as_ref()
+                .is_some_and(|r| r.start_ms > r.end_ms)
+            || d.output_profile.transport != "nativeHttp"
+            || !mimes
+                .iter()
+                .any(|mime| mime.split(';').next() == Some(d.output_profile.mime.as_str()))
+        {
+            return Err("Unsupported MusicFS playback descriptor.".into());
+        }
+        Ok(StreamLease {
+            id: d.session_id,
+            attempt_id: d.attempt_id,
+            source_id: d.source_track_id,
+            mime: d.output_profile.mime,
+            codec: d.output_profile.codec,
+            sample_rate: d.output_profile.sample_rate,
+            bitrate_bps: d.output_profile.bitrate_bps,
+            url,
+            byte_range: d.seek_mode == "byteRange",
+            time_restart: d.seek_mode == "timeRestart" && d.delivery_mode == "processed",
+            position_origin_ms: d.position_origin_ms,
+            cue,
+            seek_range_ms: d.seekable_range.map(|r| (r.start_ms, r.end_ms)),
+            owner: self.active.clone(),
+            closed: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    /// 服务端定位会更换 attempt。只有核对曲内时间、区间和音频表示后才切换读取地址。
+    pub async fn seek_playback(&self, lease: &mut StreamLease, position_ms: u64) -> Result<()> {
+        self.check_stream(lease)?;
+        if !lease.time_restart
+            || !lease
+                .seek_range_ms
+                .is_some_and(|(start, end)| (start..end).contains(&position_ms))
+        {
+            return Err("Invalid playback seek position.".into());
+        }
+        let body = json!({"attemptId":lease.attempt_id,"positionMs":position_ms});
+        let reply = self
+            .command(
+                "POST",
+                &format!("/playback/sessions/{}/seek", lease.id),
+                Some(body),
+            )
+            .await?;
+        self.check_stream(lease)?;
+        let next = self.parse_descriptor(
+            reply,
+            &lease.id,
+            &lease.source_id,
+            &[&lease.mime],
+            lease.cue,
+            position_ms,
+        )?;
+        if !next.time_restart
+            || next.attempt_id == lease.attempt_id
+            || next.seek_range_ms != lease.seek_range_ms
+            || next.codec != lease.codec
+            || next.sample_rate != lease.sample_rate
+        {
+            return Err("Inconsistent MusicFS playback seek response.".into());
+        }
+        lease.attempt_id = next.attempt_id;
+        lease.url = next.url;
+        lease.position_origin_ms = position_ms;
+        Ok(())
     }
 
     pub(crate) fn check_stream(&self, lease: &StreamLease) -> Result<()> {
@@ -217,6 +303,7 @@ fn create_body(
     track_id: &str,
     source_id: &str,
     forced_source_id: Option<&str>,
+    cue: Option<CueRange>,
     mimes: &[&str],
 ) -> Value {
     let formats: Vec<Value> = mimes
@@ -231,8 +318,15 @@ fn create_body(
     if let Some(id) = forced_source_id {
         body["forcedSourceTrackId"] = json!(id);
     }
+    if let Some(cue) = cue {
+        body["cue"] = json!(cue);
+    }
     body
 }
+
+#[cfg(test)]
+#[path = "../../../tests/native/cue_session.rs"]
+mod cue_session;
 
 #[cfg(test)]
 mod tests {
@@ -254,7 +348,8 @@ mod tests {
 
     #[test]
     fn work_track_uses_only_its_source_identity() {
-        let body = super::create_body("", "work-audio", None, &["audio/wav"]);
+        let body = super::create_body("", "work-audio", None, None, &["audio/wav"]);
+        assert!(body.get("cue").is_none());
         assert!(body["preferences"].get("forceProcessing").is_none());
         assert_eq!(body["preferences"]["dspExecution"], "client");
         assert_eq!(body["capabilities"]["nativeHttp"], true);

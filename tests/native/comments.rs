@@ -47,6 +47,137 @@ fn find(tree: &TreeUpdate, name: &str) -> Option<usize> {
         .position(|(_, n)| n.label() == Some(name) || n.value() == Some(name))
 }
 
+fn click(tree: &TreeUpdate, label: &str) -> Vec<Event> {
+    let index = find(tree, label).unwrap_or_else(|| panic!("Missing control: {label}"));
+    vec![Event::AccessKitActionRequest(ActionRequest {
+        action: Action::Click,
+        target: tree.nodes[index].0,
+        data: None,
+    })]
+}
+
+#[test]
+fn comments_search_an_unlinked_version_only_on_request_and_switch_back() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (tx, requests) = std::sync::mpsc::channel();
+    let server = runtime.block_on(http_fixture::session(move |url| {
+        let capabilities = json!([
+            {"name":"comments.list","supported":true},
+            {"name":"search.tracks","supported":true}
+        ]);
+        match url.path() {
+            "/api/v1/source-tracks/cloud/comment-sources" => json!({"items":[
+                {"instanceId":"A","name":"Cloud","externalId":"123","platform":"netease","availability":"available"}
+            ]}),
+            "/api/v1/online-instances" => json!({"items":[
+                {"instanceId":"A","name":"Cloud","platform":"netease","availability":"available","capabilities":capabilities},
+                {"instanceId":"C","name":"Expired","availability":"loginRequired","capabilities":capabilities},
+                {"instanceId":"D","name":"No comments","availability":"available","capabilities":[{"name":"search.tracks","supported":true}]},
+                {"instanceId":"B","name":"QQ Music","platform":"qqmusic","availability":"available","capabilities":capabilities}
+            ]}),
+            "/api/v1/online-instances/A/tracks/123/comments" => page("", "old", "r1"),
+            "/api/v1/online-instances/B/search" => {
+                tx.send(url.query().unwrap().to_string()).unwrap();
+                if url.query_pairs().any(|(name, _)| name == "cursor") {
+                    json!({"tracks":[{"externalId":"mid99","title":"Acoustic","artists":["Cello"]}]})
+                } else {
+                    json!({"tracks":[{"externalId":"mid42","title":"Concert","artists":["Cello"],"album":"Live"}],"nextCursor":"a+b"})
+                }
+            }
+            "/api/v1/online-instances/B/tracks/mid42/comments" => {
+                tx.send("opened".into()).unwrap();
+                let mut song = page("", "q562_1:1Abc:2", "r2");
+                song["account"] = json!({"displayName":"Solo","accountId":"B","revision":"r2"});
+                song
+            }
+            _ => json!({"items":[]}),
+        }
+    }));
+    let activity = server.listen_activity(|| {});
+    let player = Player::new(|_| Err("No audio requested".into())).unwrap();
+    let svc = Services {
+        runtime: runtime.handle(),
+        server: &server,
+        activity: &activity,
+        player: &player,
+    };
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    let mut art = Artwork::default();
+    let mut panel = Panel::default();
+    let mut frame = |panel: &mut Panel, track: &str, events| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1150., 800.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| panel.show(ctx, svc, &mut art, Some(track.into()), "Song & Me"),
+        )
+        .platform_output
+        .accesskit_update
+        .unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut wait_for = |panel: &mut Panel, track: &str, label: &str, mut events| loop {
+        let tree = frame(panel, track, std::mem::take(&mut events));
+        if find(&tree, label).is_some() {
+            return tree;
+        }
+        assert!(Instant::now() < deadline, "Missing: {label}");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    wait_for(&mut panel, "cloud", tr("回复"), vec![]);
+    let link = tr("搜索其他版本");
+    let tree = wait_for(&mut panel, "cloud", link, vec![]);
+    panel.thread.draft.reply = Some(("old".into(), "Bass".into()));
+    panel.thread.draft.content = "Private draft".into();
+    let tree = wait_for(&mut panel, "cloud", tr("搜索"), click(&tree, link));
+    assert!(find(&tree, "Song & Me").is_some());
+    assert!(requests.try_recv().is_err());
+    let tree = wait_for(
+        &mut panel,
+        "cloud",
+        tr("查看评论"),
+        click(&tree, tr("搜索")),
+    );
+    assert_eq!(
+        requests.try_iter().collect::<Vec<_>>(),
+        ["kind=tracks&q=Song+%26+Me&limit=20"]
+    );
+    let tree = wait_for(
+        &mut panel,
+        "cloud",
+        "Acoustic · Cello",
+        click(&tree, tr("加载更多")),
+    );
+    assert_eq!(
+        requests.try_iter().collect::<Vec<_>>(),
+        ["kind=tracks&q=Song+%26+Me&limit=20&cursor=a%2Bb"]
+    );
+    assert_eq!(panel.thread.draft.content, "Private draft");
+    let account = tr("以 {0} 公开发布").replace("{0}", "Solo");
+    let tree = wait_for(&mut panel, "cloud", &account, click(&tree, tr("查看评论")));
+    assert!(find(&tree, "Concert · Cello · Live").is_some());
+    assert_eq!(requests.try_iter().collect::<Vec<_>>(), ["opened"]);
+    assert_eq!(panel.sources[panel.selected].source.instance_id, "B");
+    assert!(panel.thread.draft.reply.is_none());
+    assert!(panel.thread.draft.content.is_empty());
+    panel.select(&ctx, svc, 0);
+    wait_for(
+        &mut panel,
+        "cloud",
+        &tr("以 {0} 公开发布").replace("{0}", "Alto"),
+        vec![],
+    );
+    assert_eq!(panel.sources[panel.selected].source.instance_id, "A");
+    wait_for(&mut panel, "local", link, vec![]);
+    assert!(panel.sources.is_empty());
+}
+
 #[test]
 fn comments_reload_latest_once_after_reply() {
     let runtime = tokio::runtime::Runtime::new().unwrap();

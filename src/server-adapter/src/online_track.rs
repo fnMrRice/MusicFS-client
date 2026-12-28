@@ -68,6 +68,48 @@ pub(super) fn online_id(id: &str) -> Result<&str> {
 }
 
 impl ServerSession {
+    /// 仅查询在线目录，不触发曲库导入或播放资源解析。
+    pub async fn search_online_tracks(
+        &self,
+        instance: &str,
+        query: &str,
+        cursor: Option<&str>,
+    ) -> Result<super::Page<TrackInfo>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Results {
+            tracks: Vec<TrackInfo>,
+            next_cursor: Option<String>,
+        }
+
+        let id = check_id(instance)?;
+        let mut url = self.url(&format!("online-instances/{id}/search"));
+        url.query_pairs_mut()
+            .append_pair("kind", "tracks")
+            .append_pair("q", query)
+            .append_pair("limit", "20");
+        if let Some(cursor) = cursor {
+            url.query_pairs_mut().append_pair("cursor", cursor);
+        }
+        let result: Results = decode(self.send(Method::GET, url, None).await?).await?;
+        if result.tracks.len() > 20
+            || result
+                .tracks
+                .iter()
+                .any(|song| online_id(&song.external_id).is_err() || song.title.trim().is_empty())
+            || result
+                .next_cursor
+                .as_deref()
+                .is_some_and(|next| next.is_empty() || next.len() > 1024 || Some(next) == cursor)
+        {
+            return Err("Invalid online search results.".into());
+        }
+        Ok(super::Page {
+            items: result.tracks,
+            next_cursor: result.next_cursor,
+        })
+    }
+
     pub async fn playlist_track_ids(
         &self,
         instance: &str,

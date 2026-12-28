@@ -1,4 +1,4 @@
-use super::{style, tr, Artwork, Draft, Panel, Services, Sort, Source, Thread};
+use super::{style, tr, Artwork, Draft, Panel, Services, Sort, Source, Target, Thread};
 use crate::{icons, ui::style::ComboBoxMotion};
 use eframe::egui::{self, Label, RichText, Ui};
 use musicfs_server_adapter::comments::{valid_comment, Account, Comment, MAX_CHARS};
@@ -41,23 +41,19 @@ impl Panel {
             });
         });
         if index != self.selected {
-            self.selected = index;
-            self.thread = Thread {
-                sort,
-                ..Thread::default()
-            };
-            self.thread.load(ui.ctx(), svc, &self.sources[index], false);
-        } else if refresh
-            && (self.sources[index].availability != "available" || self.thread.page.is_none())
-        {
+            self.select(ui.ctx(), svc, index);
+            ui.ctx().request_repaint();
+            return;
+        } else if refresh && self.sources[index].source.availability != "available" {
             self.discover(ui.ctx(), svc, self.track.clone());
             return;
         } else if refresh || self.thread.sort != sort {
             self.thread.sort = sort;
-            self.thread.load(ui.ctx(), svc, &self.sources[index], false);
+            self.thread
+                .load(ui.ctx(), svc, &self.sources[index].source, false);
         }
         ui.separator();
-        let source = &self.sources[index];
+        let source = &self.sources[index].source;
         ui.push_id(
             (&self.track, &source.instance_id, &source.external_id),
             |ui| {
@@ -67,8 +63,8 @@ impl Panel {
     }
 }
 
-fn source_label(sources: &[Source], index: usize) -> String {
-    let source = &sources[index];
+fn source_label(sources: &[Target], index: usize) -> String {
+    let source = &sources[index].source;
     let name = if source.name.is_empty() {
         &source.platform
     } else {
@@ -76,11 +72,13 @@ fn source_label(sources: &[Source], index: usize) -> String {
     };
     if sources
         .iter()
+        .map(|t| &t.source)
         .any(|s| s.instance_id == source.instance_id && s.external_id != source.external_id)
     {
         format!("{name} · {}", source.external_id)
     } else if sources
         .iter()
+        .map(|t| &t.source)
         .any(|s| s.instance_id != source.instance_id && s.name == source.name)
     {
         format!(

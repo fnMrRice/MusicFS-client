@@ -1,3 +1,4 @@
+mod search;
 mod view;
 
 #[cfg(test)]
@@ -11,17 +12,25 @@ use crate::{
 };
 use eframe::egui::{self, Context};
 use musicfs_server_adapter::comments::{Page, Sort, Source};
+use search::Search;
 use std::collections::HashSet;
 
 #[derive(Default)]
 pub(super) struct Panel {
     pub(super) open: bool,
     track: Option<String>,
-    sources: Vec<Source>,
+    sources: Vec<Target>,
+    search: Search,
     selected: usize,
     directory: Option<Task<Vec<Source>>>,
     directory_failed: bool,
     thread: Thread,
+}
+
+struct Target {
+    source: Source,
+    // 已关联的版本沿用正在播放的标题，手选的版本需单独显示目标曲目。
+    title: Option<String>,
 }
 
 #[derive(Default)]
@@ -54,11 +63,22 @@ impl Panel {
             ..Self::default()
         };
         if let Some(track) = track {
+            self.search.discover(ctx, svc);
             let server = svc.server.clone();
             self.directory = Some(Task::spawn(svc.runtime, ctx, async move {
                 server.comment_sources(&track).await
             }));
         }
+    }
+
+    fn select(&mut self, ctx: &Context, svc: Services<'_>, index: usize) {
+        self.selected = index;
+        self.thread = Thread {
+            sort: self.thread.sort,
+            ..Thread::default()
+        };
+        self.thread
+            .load(ctx, svc, &self.sources[index].source, false);
     }
 
     pub(super) fn show(
@@ -76,16 +96,25 @@ impl Panel {
             self.directory = None;
             match result {
                 Ok(sources) => {
-                    self.sources = sources;
-                    if let Some(source) = self.sources.first() {
-                        self.thread.load(ctx, svc, source, false);
+                    self.sources = sources
+                        .into_iter()
+                        .map(|source| Target {
+                            source,
+                            title: None,
+                        })
+                        .collect();
+                    if !self.sources.is_empty() {
+                        self.select(ctx, svc, 0);
                     }
                 }
                 Err(_) => self.directory_failed = true,
             }
         }
-        if let Some(source) = self.sources.get(self.selected) {
-            self.thread.poll(ctx, svc, source);
+        if self.directory.is_none() {
+            self.search.poll(&self.sources);
+        }
+        if let Some(target) = self.sources.get(self.selected) {
+            self.thread.poll(ctx, svc, &target.source);
         }
         let screen = ctx.screen_rect();
         let height = (screen.height() - 194.).clamp(280., 640.);
@@ -107,8 +136,9 @@ impl Panel {
                     ui.weak(tr("等待播放"));
                     return;
                 }
-                ui.add(egui::Label::new(egui::RichText::new(title).size(17.).strong()).truncate())
-                    .on_hover_text(title);
+                if self.search_view(ui, svc, title) {
+                    return;
+                }
                 if self.directory.is_some() {
                     ui.spinner();
                 } else if self.sources.is_empty() {
@@ -194,6 +224,9 @@ impl Thread {
                     self.load(ctx, svc, source, false);
                 }
                 Err(error) if account_changed(&error) => self.reject_stale_account(),
+                Err(error) if error.contains("RISK_CONTROL") => {
+                    self.status = Some("平台要求额外验证，请前往官方客户端");
+                }
                 Err(error) if error.contains("ACCESS_DENIED") || error.contains("RATE_LIMIT") => {
                     self.status = Some("平台暂时拒绝发送，请稍后再试");
                 }

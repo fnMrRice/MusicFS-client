@@ -15,6 +15,8 @@ use tokio_tungstenite::tungstenite::{
 
 #[path = "cue_sequence.rs"]
 mod cue_sequence;
+#[path = "playback_keepalive.rs"]
+mod playback_keepalive;
 
 const CUE: CueRange = CueRange {
     start_frames: 75,
@@ -62,13 +64,9 @@ async fn login(listener: &TcpListener) {
     }
 }
 
-async fn command(
-    listener: &TcpListener,
-    method: &str,
-    path: &str,
-    status: u16,
-    body: Option<Value>,
-) -> Value {
+type Socket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+async fn receive(listener: &TcpListener, method: &str, path: &str) -> (Socket, Value) {
     let (tcp, _) = listener.accept().await.unwrap();
     let mut socket =
         tokio_tungstenite::accept_hdr_async(tcp, |req: &Request, mut res: Response| {
@@ -99,16 +97,34 @@ async fn command(
     assert_eq!(request["type"], "request");
     assert_eq!(request["method"], method);
     assert_eq!(request["path"], path);
-    if method == "POST" {
+    if path.ends_with("/keepalive") {
+        assert!(request.get("body").is_none());
+        assert!(request.get("idempotencyKey").is_none());
+    } else if method == "POST" {
         assert!(request["idempotencyKey"]
             .as_str()
             .is_some_and(|s| !s.is_empty()));
     }
+    (socket, request)
+}
+
+async fn respond(mut socket: Socket, request: &Value, status: u16, body: Option<Value>) {
     let mut reply = json!({"type":"response", "id":request["id"], "status":status});
     if let Some(body) = body {
         reply["body"] = body;
     }
     socket.send(Message::text(reply.to_string())).await.unwrap();
+}
+
+async fn command(
+    listener: &TcpListener,
+    method: &str,
+    path: &str,
+    status: u16,
+    body: Option<Value>,
+) -> Value {
+    let (socket, request) = receive(listener, method, path).await;
+    respond(socket, &request, status, body).await;
     request
 }
 

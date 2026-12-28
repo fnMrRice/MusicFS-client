@@ -5,6 +5,9 @@ use musicfs_server_adapter::ServerSession;
 use std::sync::{Arc, Mutex};
 use tokio::runtime::Handle;
 
+#[path = "connection/keepalive.rs"]
+mod keepalive;
+
 pub struct Connection {
     pub server: ServerSession,
     pub player: Player,
@@ -84,6 +87,7 @@ fn load(
     };
     let started = (runtime.clone(), server.clone());
     let closing = (runtime.clone(), server.clone());
+    let renewal = keepalive::start(runtime, server.clone(), lease.clone());
     Ok(Media {
         source_track_id: lease.source_id.clone(),
         format: PlaybackFormat {
@@ -104,6 +108,7 @@ fn load(
             });
         }),
         on_close: Box::new(move || {
+            drop(renewal);
             let (runtime, server) = closing;
             runtime.spawn(async move {
                 let _ = server.close_playback(&lease).await;

@@ -91,6 +91,8 @@ Client 内部 PlayerCore 快照/事件是另一套版本化协议；Server 能�
 
 编辑与在线资料写入会校验作品修订号。用户可在 CD 专辑表单中设置 `showInTrackList`，控制该专辑的音轨是否进入普通曲库。分碟资料、来源关联和整轨播放范围见[桌面 CD 专辑](cd-albums.md)。
 
+### 播放来源与 CUE 定位
+
 普通曲库读取 `/library/tracks`。播放前按曲目 ID 查询最新可用来源，指定的来源保持固定。作品包的音轨则直接使用授权的来源曲目标识。
 
 分段播放通过 WebSocket 向 `POST /playback/sessions` 提交顶层 `cue` 和 `sourceTrackId`。连续播放时，首曲仍使用 `cue`，后续 1 至 998 个同源相邻区间按顺序写入 `cueNext`。单曲省略该字段。每段起点必须等于前段终点，只有最后一段可以省略终点。
@@ -98,6 +100,16 @@ Client 内部 PlayerCore 快照/事件是另一套版本化协议；Server 能�
 客户端核对回显的全部帧区间、`processed`、`timeRestart`、音频格式及流地址。初始 `positionOriginMs` 和 `seekableRange.startMs` 均为 0，`seekableRange.endMs` 为本次会话的总时长。校验失败时释放会话并提示错误。
 
 定位时，解码线程关闭旧顺序流，携当前 `attemptId` 和相对首曲起点的 `positionMs` 请求 `POST /playback/sessions/{sessionId}/seek`。确认新尝试的标识、目标起点和各曲范围后，重新打开授权 HTTP 流并重建解码器。新时钟从服务端确认的 `positionOriginMs` 计时。连续定位合并待处理的请求，过期结果不会接入输出设备。
+
+### 播放会话续期
+
+Server 的播放会话有效期为 30 分钟。桌面打开音频后，独立的 Tokio 任务每 10 分钟通过 WebSocket 发送一次无请求体的 `POST /playback/sessions/{sessionId}/keepalive`。暂停、曲内定位或连续播放切换分段时，沿用原有续期任务。请求失败后等待 1 分钟重试。每次等待从上次请求完成后开始，避免休眠恢复时集中发送请求。
+
+停止、换会话或退出登录时取消旧任务，并按会话标识释放资源。顺序音频 GET 使用 8 秒连接超时和 20 秒单次读取超时，每次成功读取后重置读取计时。整个音频响应没有固定的总读取时限。
+
+可运行 `cargo test --locked --workspace playback_keepalive`。用例通过 Tokio 虚拟时钟检查长会话、失败重试和任务取消，通过[回环 WebSocket](../../tests/native/playback_keepalive.rs)核对定位后的续期、关闭并发及过期响应。
+
+### 任务与播放历史
 
 在「曲目列表 → 专辑」点击「一键自动刮削」，会为当前来源和搜索条件下的全部未刮削专辑创建后台任务。在「全部曲目」预览重复音乐合并规则后，可以立即合并，也可以加入任务队列。顶栏「任务队列」显示刮削进度、专辑处理结果和合并组数。任务提交结果待确认时，桌面端使用原请求和幂等键重试。
 

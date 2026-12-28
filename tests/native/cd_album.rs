@@ -2,6 +2,9 @@ use super::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 
+#[path = "cd_discs.rs"]
+mod cd_discs;
+
 type Case = (&'static str, Option<Value>, Option<&'static str>, Value);
 
 async fn fixture(cases: Vec<Case>) -> (ServerSession, std::thread::JoinHandle<()>) {
@@ -169,7 +172,7 @@ async fn cd_directories_create_preview_confirm_edit_and_authenticated_cover() {
     let mut updated = work.clone();
     updated["revision"] = json!(2);
     updated["description"] = json!("Edited");
-    let update = json!({"expectedRevision":1,"title":"CD","description":"Edited","externalIds":[],"credits":[],"tags":[],"showInTrackList":false});
+    let update = json!({"expectedRevision":1,"title":"CD","description":"Edited","externalIds":[],"credits":[],"tags":[],"showInTrackList":false,"discs":[]});
     let (s, server) = fixture(vec![
         ("GET /api/v1/cd-album-draft/package-sources",None,None,json!({"items":[source]})),
         ("GET /api/v1/cd-album-draft/package-directories?providerInstanceId=cd-instance&rootId=root&path=.",None,None,directory),
@@ -214,7 +217,7 @@ async fn cd_directories_create_preview_confirm_edit_and_authenticated_cover() {
     let mut edit = CdAlbumInput::from(&work);
     edit.description = "Edited".into();
     assert_eq!(
-        s.update_work(&work.work_id, work.revision, &edit, "edit")
+        s.update_cd_album(&work.work_id, work.revision, &edit, "edit")
             .await
             .unwrap()
             .revision,
@@ -274,10 +277,8 @@ async fn cd_title_and_toc_queries_apply_selected_edition_and_signed_candidate() 
     };
     input.apply_candidate("albumDetails", &items[0], Some(toc));
     assert_eq!(input.title, "Edition");
-    assert_eq!(
-        input.description,
-        "A concert\n\n1.1 · Prelude\n1.2 · Finale"
-    );
+    assert_eq!(input.description, "A concert");
+    assert_eq!(input.discs[0].tracks[1].title, "Finale");
     assert_eq!(input.disc_toc.as_deref(), Some(toc));
     assert_eq!(input.credits[0].name, "Band");
     assert!(input.cover_image.is_none());

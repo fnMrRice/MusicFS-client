@@ -1,22 +1,24 @@
 mod cover;
 mod dialog;
+mod disc_editor;
 mod fields;
 mod form;
 mod location;
 mod save;
 mod search;
 mod tags;
+pub(crate) use cover::Preview as DiscCoverPreview;
 #[cfg(test)]
 mod tests;
 
 // 专辑表单与抓轨目录选择器交替占用同一模态层，切换时保留背景遮罩。
 pub(crate) const MODAL_ID: &str = "work-editor";
 
-use crate::{i18n::tr, ui::Services};
+use crate::{browse::resource::Resource, i18n::tr, ui::Services};
 use eframe::egui;
 use musicfs_server_adapter::{
     cd_album::{CdAlbumInput, CdInspection, CdLocation},
-    Work, WorkType,
+    Work, WorkDetail, WorkType,
 };
 
 pub(crate) enum EditorEvent {
@@ -41,11 +43,13 @@ pub(crate) struct WorkEditor {
 struct Dialog {
     kind: WorkType,
     original: Option<Work>,
+    detail: Option<Resource<WorkDetail>>,
     data: CdAlbumInput,
     tags: String,
     location: location::Location,
     inspected: Option<CdInspection>,
     cover: cover::Cover,
+    disc_editor: disc_editor::Editor,
     search: Option<search::Search>,
     save: Option<save::Save>,
     error: Option<String>,
@@ -59,7 +63,12 @@ impl WorkEditor {
     }
     pub fn edit(&mut self, kind: &WorkType, work: &Work) {
         if self.dialog.is_none() {
-            self.dialog = Some(Dialog::new(kind, Some(work), None));
+            let mut dialog = Dialog::new(kind, Some(work), None);
+            // 列表不携带分碟资料。两个编辑入口都先读取详情与可关联的文件。
+            if kind.id == "cd_album" {
+                dialog.detail = Some(Resource::default());
+            }
+            self.dialog = Some(dialog);
         }
     }
     pub fn search(&mut self, kind: &WorkType, work: &Work) {
@@ -113,11 +122,13 @@ impl Dialog {
         Self {
             kind: kind.clone(),
             original: original.cloned(),
+            detail: None,
             tags: tags::format(&data.tags),
             data,
             location: location::Location::new(remembered),
             inspected: None,
             cover: Default::default(),
+            disc_editor: Default::default(),
             search: None,
             save: None,
             error: None,

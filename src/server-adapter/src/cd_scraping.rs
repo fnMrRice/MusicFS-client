@@ -1,8 +1,9 @@
-use crate::cd_album::{CdAlbumInput, Credit, Items};
+use crate::cd_album::{AlbumDisc, CdAlbumInput, Credit, DiscTrack, Items};
 use crate::{check_id, decode, Result, ServerSession};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const FIELDS: [&str; 3] = ["albumDetails", "albumTracks", "artwork"];
 
@@ -25,6 +26,8 @@ pub struct CdTrack {
     pub title: String,
     #[serde(default)]
     pub artist: String,
+    #[serde(default)]
+    pub composer: String,
     pub disc: Option<u32>,
     pub number: Option<u32>,
 }
@@ -44,6 +47,58 @@ pub struct CdCandidate {
     #[serde(default)]
     pub tracks: Vec<CdTrack>,
     pub candidate_token: String,
+}
+
+// 只有两侧都只有一张碟时，才能将未编号碟与有编号碟一一对应。
+fn candidate_discs(tracks: &[CdTrack], original: &[AlbumDisc]) -> Vec<AlbumDisc> {
+    let mut groups = BTreeMap::<u16, Vec<&CdTrack>>::new();
+    for track in tracks {
+        let number = track.disc.unwrap_or(0).min(1000) as u16;
+        groups.entry(number).or_default().push(track);
+    }
+    let single = groups.len() == 1 && original.len() == 1;
+    let mut result = Vec::with_capacity(groups.len());
+    for (number, tracks) in groups {
+        let old = original
+            .iter()
+            .find(|disc| disc.number == number || single && (disc.number == 0 || number == 0));
+        let mut prior: HashMap<_, _> = old
+            .into_iter()
+            .flat_map(|disc| &disc.tracks)
+            .map(|track| (track.number, track))
+            .collect();
+        let mut disc = AlbumDisc {
+            number: if number == 0 && single {
+                original[0].number
+            } else {
+                number
+            },
+            tracks: Vec::with_capacity(tracks.len()),
+            cover_image: old.and_then(|disc| disc.cover_image.clone()),
+        };
+        // 给缺少编号的曲目分配空位，保留候选中明确给出的曲号。
+        let reserved: HashSet<_> = tracks.iter().filter_map(|t| t.number).collect();
+        let mut unused = (1..=999).filter(|n| !reserved.contains(n));
+        for track in tracks {
+            let index = match track.number {
+                None | Some(0) => unused.next().unwrap_or(1000),
+                Some(n) => n.min(1000),
+            } as u16;
+            let previous = prior.remove(&index);
+            disc.tracks.push(DiscTrack {
+                number: index,
+                title: track.title.clone(),
+                composer: if track.composer.is_empty() {
+                    previous.map(|t| t.composer.clone()).unwrap_or_default()
+                } else {
+                    track.composer.clone()
+                },
+                source: previous.map(|t| t.source.clone()).unwrap_or_default(),
+            });
+        }
+        result.push(disc);
+    }
+    result
 }
 
 impl CdAlbumInput {
@@ -70,29 +125,11 @@ impl CdAlbumInput {
                     name: candidate.artist.clone(),
                 });
             }
-            let tracks = candidate
-                .tracks
-                .iter()
-                .map(|t| {
-                    let mut parts = Vec::new();
-                    if let Some(n) = t.number {
-                        parts.push(t.disc.map_or_else(|| n.to_string(), |d| format!("{d}.{n}")));
-                    }
-                    parts.push(t.title.clone());
-                    if !t.artist.is_empty() {
-                        parts.push(t.artist.clone());
-                    }
-                    parts.join(" · ")
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            let description = [candidate.description.as_str(), tracks.as_str()]
-                .into_iter()
-                .filter(|value| !value.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            if !description.is_empty() {
-                self.description = description;
+            if !candidate.tracks.is_empty() {
+                self.discs = candidate_discs(&candidate.tracks, &self.discs);
+            }
+            if !candidate.description.is_empty() {
+                self.description.clone_from(&candidate.description);
             }
         }
         if let Some(url) = candidate
@@ -103,7 +140,9 @@ impl CdAlbumInput {
             self.cover_url = Some(url.clone());
             self.cover_image = None;
         }
-        if let Some(toc) = disc_toc.map(str::trim).filter(|toc| !toc.is_empty()) {
+        if self.discs.len() > 1 {
+            self.disc_toc = None;
+        } else if let Some(toc) = disc_toc.map(str::trim).filter(|toc| !toc.is_empty()) {
             self.disc_toc = Some(toc.to_owned());
         }
     }

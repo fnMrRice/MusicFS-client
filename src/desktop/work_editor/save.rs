@@ -149,7 +149,11 @@ impl Save {
             );
             self.task = Some(Task::spawn(svc.runtime, ctx, async move {
                 let work = match existing {
-                    Some((id, revision)) => server.update_work(&id, revision, &input, &key).await?,
+                    Some((id, revision)) => {
+                        server
+                            .update_work(&kind, &id, revision, &input, &key)
+                            .await?
+                    }
                     None => server.create_work(&kind, &input, &key).await?,
                 };
                 Ok(Step::Work(work))

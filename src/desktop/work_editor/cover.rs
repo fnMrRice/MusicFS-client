@@ -25,7 +25,7 @@ pub(super) struct Cover {
 }
 
 #[derive(Default)]
-pub(super) struct Preview {
+pub(crate) struct Preview {
     preview: Option<Task<egui::ColorImage>>,
     key: Option<String>,
     texture: Option<egui::TextureHandle>,
@@ -41,7 +41,10 @@ impl Preview {
             self.preview = self.key.clone().map(|source| {
                 let server = svc.server.clone();
                 Task::spawn(svc.runtime, ui.ctx(), async move {
-                    let bytes = if let Some(payload) = source.strip_prefix(JPEG_HEADER) {
+                    let bytes = if let Some(payload) = source
+                        .strip_prefix(JPEG_HEADER)
+                        .or_else(|| source.strip_prefix("data:image/png;base64,"))
+                    {
                         STANDARD
                             .decode(payload)
                             .map_err(|_| "Invalid cover data.")?
@@ -75,6 +78,24 @@ impl Preview {
         }
     }
 
+    pub(crate) fn paint(
+        &mut self,
+        ui: &egui::Ui,
+        rect: egui::Rect,
+        svc: Services<'_>,
+        source: &str,
+    ) -> bool {
+        self.update(ui, svc, Some(source));
+        if let Some(texture) = &self.texture {
+            let size = texture.size_vec2();
+            let fit = size * (rect.width() / size.x).min(rect.height() / size.y);
+            egui::Image::new(texture)
+                .corner_radius(7)
+                .paint_at(ui, egui::Rect::from_center_size(rect.center(), fit));
+            return true;
+        }
+        false
+    }
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, source: Option<&str>) {
         self.update(ui, svc, source);
         if let Some(texture) = &self.texture {
@@ -158,24 +179,41 @@ impl Cover {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, data: &mut CdAlbumInput) {
+        self.field(
+            ui,
+            svc,
+            &mut data.cover_image,
+            &mut data.cover_url,
+            tr("专辑封面"),
+            true,
+        )
+    }
+    pub(super) fn field(
+        &mut self,
+        ui: &mut egui::Ui,
+        svc: Services<'_>,
+        image: &mut Option<String>,
+        url: &mut Option<String>,
+        label: &str,
+        drop_files: bool,
+    ) {
         if let Some(result) = self.picking.as_mut().and_then(Task::poll) {
             self.picking = None;
             match result {
                 Ok(Some(value)) => {
-                    data.cover_image = Some(value);
-                    data.cover_url = None;
+                    *image = Some(value);
+                    *url = None;
                 }
                 Ok(None) => {}
                 Err(err) => self.error = Some(err),
             }
         }
-        ui.label(tr("专辑封面"));
-        self.image.update(
-            ui,
-            svc,
-            data.cover_image.as_deref().or(data.cover_url.as_deref()),
-        );
-        let has_source = data.cover_image.is_some() || data.cover_url.is_some();
+        if !label.is_empty() {
+            ui.label(label);
+        }
+        self.image
+            .update(ui, svc, image.as_deref().or(url.as_deref()));
+        let has_source = image.is_some() || url.is_some();
         if ui
             .add_enabled(!self.busy(), |ui: &mut egui::Ui| self.tile(ui))
             .clicked()
@@ -191,10 +229,10 @@ impl Cover {
         }
         if has_source && style::small_button(ui, tr("移除封面")).clicked() {
             self.picking = None;
-            data.cover_url = None;
-            data.cover_image = None;
+            *url = None;
+            *image = None;
         }
-        if !self.busy() {
+        if drop_files && !self.busy() {
             let dropped = ui.input(|i| {
                 i.raw
                     .dropped_files

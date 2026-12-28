@@ -1,3 +1,5 @@
+mod cd;
+mod cd_rows;
 mod source_row;
 
 use super::{resource::Resource, work_gallery as gallery, BrowseAction};
@@ -9,12 +11,14 @@ use crate::{
 use eframe::egui::{self, RichText};
 use musicfs_player_core::Track;
 use musicfs_server_adapter::{AudioNode, PackageAudio, Work, WorkDetail, WorkType};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) struct Detail {
     id: String,
     data: Resource<WorkDetail>,
     copy: usize,
+    cd: Option<(usize, cd::Album)>,
+    disc_cover: crate::work_editor::DiscCoverPreview,
 }
 
 impl Detail {
@@ -23,6 +27,8 @@ impl Detail {
             id,
             data: Resource::default(),
             copy: 0,
+            cd: None,
+            disc_cover: Default::default(),
         }
     }
 
@@ -38,6 +44,7 @@ impl Detail {
 
     pub(super) fn reload(&mut self) {
         self.data = Resource::default();
+        self.cd = None;
     }
 
     fn load(&mut self, ui: &egui::Ui, svc: Services<'_>) {
@@ -89,13 +96,73 @@ impl Detail {
         }
         artwork.poll(ui.ctx());
         self.copy = self.copy.min(data.packages.len().saturating_sub(1));
-        let cover = data.packages.get(self.copy).and_then(|pack| {
-            pack.audio
-                .iter()
-                .find_map(|node| node.cover_object_id.as_deref())
-        });
-        summary(ui, &data.work, kind, |ui, rect| {
+        if !data.packages.is_empty() && (kind.id != "cd_album" || data.packages.len() > 1) {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("本地副本")).font(style::bold(ui, 18.)));
+                egui::ComboBox::from_id_salt(("work-copy", &self.id))
+                    .selected_text(&data.packages[self.copy].name)
+                    .width(210.)
+                    .show_animated(ui, |ui| {
+                        for (index, copy) in data.packages.iter().enumerate() {
+                            style::selectable_value(ui, &mut self.copy, index, &copy.name);
+                        }
+                    });
+            });
+            ui.add_space(6.);
+        }
+        let empty = PackageAudio {
+            id: String::new(),
+            name: String::new(),
+            kind: String::new(),
+            audio: vec![],
+        };
+        let copy = data.packages.get(self.copy).unwrap_or(&empty);
+        if kind.id == "cd_album"
+            && self
+                .cd
+                .as_ref()
+                .is_none_or(|(index, _)| *index != self.copy)
+        {
+            let mut album = cd::Album::from_work(copy, &data.work);
+            if let Some((_, previous)) = self
+                .cd
+                .as_ref()
+                .filter(|(_, previous)| album.discs.contains_key(&previous.current))
+            {
+                album.preferred.clone_from(&previous.preferred);
+                album.select(previous.current);
+            }
+            self.cd = Some((self.copy, album));
+        }
+        let hide_list = self
+            .cd
+            .as_ref()
+            .is_some_and(|(_, album)| album.matches_description);
+        summary(ui, &data.work, kind, hide_list, |ui, rect| {
+            if let Some(image) = self
+                .cd
+                .as_ref()
+                .and_then(|(_, album)| data.work.discs.iter().find(|d| d.number == album.current))
+                .and_then(|d| d.cover_image.as_deref())
+            {
+                if self.disc_cover.paint(ui, rect, svc, image) {
+                    return;
+                }
+            }
             if !artwork.paint_work(ui, rect, svc, &data.work) {
+                let cover = if let Some((_, album)) = &self.cd {
+                    album
+                        .discs
+                        .get(&album.current)
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|track| &track.versions)
+                        .find_map(|v| copy.audio[v.index].cover_object_id.as_deref())
+                } else {
+                    copy.audio
+                        .iter()
+                        .find_map(|node| node.cover_object_id.as_deref())
+                };
                 if cover.is_some() {
                     artwork.paint(ui, rect, svc, cover);
                 } else {
@@ -122,21 +189,12 @@ impl Detail {
         }
         ui.add_space(12.);
         if data.packages.is_empty() {
-            gallery::message(ui, "folder", tr("此作品尚未关联本地副本。"), "", None);
-            return None;
+            if data.work.discs.is_empty() || kind.id != "cd_album" {
+                gallery::message(ui, "folder", tr("此作品尚未关联本地副本。"), "", None);
+                return None;
+            }
+            ui.weak(tr("此作品尚未关联本地副本。"));
         }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(tr("本地副本")).font(style::bold(ui, 18.)));
-            egui::ComboBox::from_id_salt(("work-copy", &self.id))
-                .selected_text(&data.packages[self.copy].name)
-                .width(210.)
-                .show_animated(ui, |ui| {
-                    for (index, copy) in data.packages.iter().enumerate() {
-                        style::selectable_value(ui, &mut self.copy, index, &copy.name);
-                    }
-                });
-        });
-        let copy = &data.packages[self.copy];
         ui.add_space(6.);
         let origin = musicfs_player_core::PlaybackOrigin {
             kind: musicfs_player_core::OriginKind::Library,
@@ -145,9 +203,26 @@ impl Detail {
             local_route: format!("work/{}", kind.id),
             ..Default::default()
         };
-        ui.push_id(&copy.id, |ui| show_audio(ui, copy, svc, artwork))
-            .inner
-            .map(|a| a.from_origin(&origin))
+        ui.push_id(&copy.id, |ui| {
+            if let Some((_, album)) = self.cd.as_mut().filter(|(_, a)| !a.discs.is_empty()) {
+                let action = cd_rows::show(ui, copy, album);
+                if !album.unlisted.is_empty() {
+                    // 整轨 CUE 的原始文件仍可按目录播放，避免把已关联的分轨重复列出。
+                    let local = egui::CollapsingHeader::new(tr("本地副本"))
+                        .default_open(album.unlisted.len() == copy.audio.len())
+                        .show(ui, |ui| {
+                            show_audio(ui, copy, svc, artwork, Some(&album.unlisted))
+                        })
+                        .body_returned
+                        .flatten();
+                    return action.or(local);
+                }
+                return action;
+            }
+            show_audio(ui, copy, svc, artwork, None)
+        })
+        .inner
+        .map(|a| a.from_origin(&origin))
     }
 }
 
@@ -155,6 +230,7 @@ fn summary(
     ui: &mut egui::Ui,
     work: &Work,
     kind: &WorkType,
+    hide_list: bool,
     cover: impl FnOnce(&egui::Ui, egui::Rect),
 ) {
     gallery::panel(ui).show(ui, |ui| {
@@ -176,7 +252,9 @@ fn summary(
                         }
                     });
                 }
-                if !work.credits.is_empty() {
+                if kind.id == "cd_album" {
+                    cd_rows::credits(ui, work, kind);
+                } else if !work.credits.is_empty() {
                     ui.horizontal_wrapped(|ui| {
                         for credit in &work.credits {
                             ui.label(format!(
@@ -189,12 +267,16 @@ fn summary(
                 }
             });
         });
-        if !work.tags.is_empty() || !work.description.is_empty() {
+        if !work.tags.is_empty() || !hide_list && !work.description.is_empty() {
             ui.add_space(5.);
             ui.separator();
             ui.add_space(4.);
-            if !work.description.is_empty() {
-                ui.label(&work.description);
+            if !hide_list && !work.description.is_empty() {
+                if kind.id == "cd_album" {
+                    cd_rows::description(ui, work);
+                } else {
+                    ui.label(&work.description);
+                }
             }
             if !work.tags.is_empty() {
                 ui.colored_label(style::accent(ui), work.tags.join("   ·   "));
@@ -227,6 +309,7 @@ fn show_audio(
     pack: &PackageAudio,
     svc: Services<'_>,
     artwork: &mut Artwork,
+    included: Option<&HashSet<usize>>,
 ) -> Option<BrowseAction> {
     if pack.audio.is_empty() {
         gallery::message(ui, "music", tr("此副本暂无音轨。"), "", None);
@@ -235,7 +318,10 @@ fn show_audio(
     // 目录按清单顺序显示，目录内按服务端定义的音轨序号播放。
     let mut groups: Vec<Vec<&AudioNode>> = Vec::new();
     let mut indexes = HashMap::new();
-    for node in &pack.audio {
+    for (i, node) in pack.audio.iter().enumerate() {
+        if included.is_some_and(|set| !set.contains(&i)) {
+            continue;
+        }
         let index = *indexes.entry(node.group.as_str()).or_insert_with(|| {
             groups.push(Vec::new());
             groups.len() - 1

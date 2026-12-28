@@ -8,8 +8,12 @@ use musicfs_server_adapter::{
     cd_album::{CdAlbumInput, CdInspection, Credit, NamedValue, WorkExternalId},
     WorkType,
 };
+use std::collections::HashSet;
 
 pub(super) fn apply_inspection(input: &mut CdAlbumInput, found: &CdInspection) {
+    if input.discs.is_empty() && !found.discs.is_empty() {
+        input.discs.clone_from(&found.discs);
+    }
     if !found.title.is_empty() {
         input.title.clone_from(&found.title);
     }
@@ -27,6 +31,14 @@ pub(super) fn apply_inspection(input: &mut CdAlbumInput, found: &CdInspection) {
 }
 
 pub(super) fn clear_inspection(input: &mut CdAlbumInput, last: CdInspection) {
+    if input.discs == last.discs {
+        input.discs.clear();
+    } else {
+        // 新目录中同名的文件也可能属于其他录音。保留人工编辑的曲目，重新选择来源。
+        for track in input.discs.iter_mut().flat_map(|disc| &mut disc.tracks) {
+            track.source.clear();
+        }
+    }
     if input.title == last.title {
         input.title.clear();
     }
@@ -61,6 +73,39 @@ pub(super) fn normalized(data: &CdAlbumInput, tags: &str) -> Result<CdAlbumInput
         if input.tags.len() > 64 || too_long {
             return Err(tr("最多填写 64 个标签，每个标签不超过 64 个字符。").into());
         }
+    }
+    if input.discs.len() > 1 {
+        input.disc_toc = None;
+    }
+    if input.discs.len() > 99 {
+        return Err(tr("每张专辑最多 99 张碟。").into());
+    }
+    let mut discs = HashSet::new();
+    let mut paths = HashSet::new();
+    for disc in &mut input.discs {
+        if disc.number > 999 || !discs.insert(disc.number) {
+            return Err(tr("碟号请填写 0 至 999，每张碟使用不同的编号。").into());
+        }
+        let mut numbers = HashSet::new();
+        for t in &mut disc.tracks {
+            if !(1..=999).contains(&t.number) || !numbers.insert(t.number) {
+                return Err(tr("曲号请填写 1 至 999，同一张碟内的曲号应唯一。").into());
+            }
+            if !t.source.is_empty() && !paths.insert(t.source.as_str()) {
+                return Err(tr("每个音频文件只能关联一首曲目。").into());
+            }
+            t.title = t.title.trim().to_owned();
+            t.composer = t.composer.trim().to_owned();
+            if t.title.is_empty() {
+                return Err(tr("请填写曲名。").into());
+            }
+            if t.title.chars().count() > 256 || t.composer.chars().count() > 256 {
+                return Err(tr("曲名和作曲各限 256 个字符。").into());
+            }
+        }
+    }
+    if serde_json::to_vec(&input.discs).map_or(true, |bytes| bytes.len() > 6 * 1024 * 1024) {
+        return Err(tr("分碟资料超过 6 MiB，请缩小封面图片。").into());
     }
     input.title = input.title.trim().into();
     for credit in &mut input.credits {

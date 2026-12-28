@@ -12,6 +12,8 @@ use std::{
 
 #[path = "../../../tests/native/http_fixture.rs"]
 mod http_fixture;
+#[path = "../../../tests/native/work_editor_discs.rs"]
+mod work_editor_discs;
 #[path = "../../../tests/native/work_editor_layout.rs"]
 mod work_editor_layout;
 #[path = "../../../tests/native/work_search_layout.rs"]
@@ -107,7 +109,7 @@ fn selecting_search_results_returns_to_the_unsaved_cd_and_retries_the_same_creat
             }
             ("POST", "/api/v1/works") => json!({
                 "workId":"album", "revision":1, "contentType":"cd_album", "title":"Chosen album",
-                "description":"1 · Opening", "credits":[], "tags":[], "showInTrackList":false
+                "description":"", "credits":[], "tags":[], "showInTrackList":false
             }),
             _ => {
                 status = "404 Not Found";
@@ -138,7 +140,8 @@ fn selecting_search_results_returns_to_the_unsaved_cd_and_retries_the_same_creat
     assert!(dialog.search.is_none());
     assert_eq!(dialog.data.title, "Chosen album");
     assert_eq!(dialog.data.credits[0].name, "Performer");
-    assert_eq!(dialog.data.description, "1 · Opening");
+    assert!(dialog.data.description.is_empty());
+    assert_eq!(dialog.data.discs[0].tracks[0].title, "Opening");
     assert_eq!(writes.load(Ordering::SeqCst), 0);
     panel.editor.dialog.as_mut().unwrap().tags = "Live，Vocal, Live".into();
     panel.click("创建专辑");
@@ -162,6 +165,7 @@ fn changing_cd_directory_preserves_manual_edits_and_clears_derived_fields() {
     use musicfs_server_adapter::cd_album::Credit;
     let mut data = CdAlbumInput::default();
     let info = CdInspection {
+        discs: vec![],
         title: "Parsed".into(),
         description: "Original".into(),
         credits: vec![Credit {

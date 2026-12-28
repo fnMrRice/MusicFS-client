@@ -35,7 +35,14 @@ impl Dialog {
                 } else {
                     0.
                 };
-                let body_height = (room.y - header.height() - footer_height - 1.).clamp(1., 520.);
+                let body_height = (room.y - header.height() - footer_height - 1.).clamp(
+                    1.,
+                    if self.data.discs.is_empty() {
+                        520.
+                    } else {
+                        640.
+                    },
+                );
                 egui::ScrollArea::vertical()
                     .id_salt(("work-editor-body", editing))
                     .auto_shrink([false, true])
@@ -104,7 +111,9 @@ impl Dialog {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if style::add_button(
                                 ui,
-                                !self.location.busy() && !self.cover.busy(),
+                                !self.location.busy()
+                                    && !self.cover.busy()
+                                    && !self.disc_editor.busy(),
                                 egui::Button::new(tr("搜索专辑信息")),
                             )
                             .clicked()
@@ -134,8 +143,10 @@ impl Dialog {
                     egui::vec2(ui.available_width(), BUTTON_HEIGHT),
                     Layout::right_to_left(Align::Center),
                     |ui| {
-                        let ready =
-                            !(self.cd_draft() && (self.location.busy() || self.cover.busy()));
+                        let ready = self.detail.is_none()
+                            && !self.location.busy()
+                            && !self.cover.busy()
+                            && !self.disc_editor.busy();
                         if style::primary(ui, self.submit_label(), ready).clicked() {
                             self.submit(ui, svc);
                         }

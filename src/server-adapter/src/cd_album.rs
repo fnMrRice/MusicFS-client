@@ -13,6 +13,8 @@ const PACKAGE_DIRECTORY_TIMEOUT: Duration = Duration::from_secs(35);
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CdAlbumInput {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub discs: Vec<AlbumDisc>,
     pub title: String,
     pub description: String,
     pub credits: Vec<Credit>,
@@ -30,6 +32,7 @@ pub struct CdAlbumInput {
 impl From<&Work> for CdAlbumInput {
     fn from(work: &Work) -> Self {
         Self {
+            discs: work.discs.clone(),
             title: work.title.clone(),
             description: work.description.clone(),
             credits: work.credits.clone(),
@@ -48,6 +51,24 @@ pub struct CdLocation {
     pub provider_instance_id: String,
     pub root_id: String,
     pub path: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumDisc {
+    pub number: u16,
+    pub tracks: Vec<DiscTrack>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover_image: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, Default, PartialEq, Eq)]
+pub struct DiscTrack {
+    pub number: u16,
+    pub composer: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
 }
 
 impl CdLocation {
@@ -85,6 +106,8 @@ pub struct CdDirectories {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CdInspection {
+    #[serde(default)]
+    pub discs: Vec<AlbumDisc>,
     pub title: String,
     pub description: String,
     pub credits: Vec<Credit>,
@@ -165,25 +188,32 @@ impl ServerSession {
         input: &CdAlbumInput,
         key: &str,
     ) -> Result<Work> {
-        self.update_work(work_id, revision, input, key).await
+        self.update_work("cd_album", work_id, revision, input, key)
+            .await
     }
 
     pub async fn update_work(
         &self,
+        content_type: &str,
         work_id: &str,
         revision: u64,
         input: &CdAlbumInput,
         key: &str,
     ) -> Result<Work> {
         let url = self.url(&format!("works/{}", check_id(work_id)?));
-        let body = json!({"expectedRevision":revision,"title":input.title,"description":input.description,
+        let mut body = json!({"expectedRevision":revision,"title":input.title,"description":input.description,
             "showInTrackList":input.show_in_track_list,"credits":input.credits,"externalIds":input.external_ids,"tags":input.tags});
+        // 编辑器始终读取完整 CD 详情；最后一张碟被移除时必须显式提交空数组。
+        if content_type == "cd_album" {
+            body["discs"] = json!(input.discs);
+        }
         let work: Work = decode(
             self.send_with_headers(Method::PUT, url, Some(&body), &[("Idempotency-Key", key)])
                 .await?,
         )
         .await?;
-        if work.work_id != work_id || work.revision <= revision {
+        if work.work_id != work_id || work.content_type != content_type || work.revision <= revision
+        {
             return Err("Unexpected updated work.".into());
         }
         Ok(work)

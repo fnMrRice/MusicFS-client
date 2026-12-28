@@ -7,6 +7,7 @@ fn work_views_place_portrait_and_landscape_covers_in_the_chosen_layout() {
     let art = Artwork::default();
     let mut items: Vec<Work> = ["portrait", "landscape", "third", "fourth"]
         .map(|id| Work {
+            discs: vec![],
             work_id: id.into(),
             content_type: "cd_album".into(),
             title: id.into(),

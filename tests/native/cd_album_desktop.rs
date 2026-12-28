@@ -215,12 +215,17 @@ fn creates_cd_from_authorized_folder_in_native_window() {
     assert_eq!(page.items.len(), 1);
     let work = &page.items[0];
     assert_eq!(work.disc_toc.as_deref(), Some("0:150"));
-    assert!(work.description.contains("Opening"));
     let image = rt
         .block_on(server.cover_bytes(work.cover_path.as_deref().unwrap()))
         .unwrap();
     assert!(image.starts_with(&[0xff, 0xd8]));
     let detail = rt.block_on(server.work_detail(&work.work_id)).unwrap();
+    assert!(detail
+        .work
+        .discs
+        .iter()
+        .flat_map(|d| &d.tracks)
+        .any(|t| t.title == "Opening"));
     let packages = rt
         .block_on(server.settings_json(
             "GET",

@@ -83,6 +83,8 @@ pub struct Credit {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Work {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub discs: Vec<crate::cd_album::AlbumDisc>,
     pub work_id: String,
     pub content_type: String,
     pub title: String,
@@ -133,6 +135,7 @@ struct Source {
     source_track_id: String,
     title: Option<String>,
     artists: Option<Vec<String>>,
+    composers: Option<Vec<String>>,
     duration_ms: Option<u64>,
     availability: String,
     album: Option<String>,
@@ -142,6 +145,8 @@ struct Source {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioNode {
+    pub filename: String,
+    pub composers: Vec<String>,
     pub id: String,
     pub group: String,
     pub directory: String,
@@ -152,6 +157,17 @@ pub struct AudioNode {
     pub source_track_id: Option<String>,
     pub cover_object_id: Option<String>,
     pub album: Option<String>,
+}
+
+impl AudioNode {
+    /// 与 CD 曲目绑定使用相同的包内相对路径，目录分隔符固定为正斜杠。
+    pub fn relative_path(&self) -> String {
+        if self.directory.is_empty() {
+            self.filename.clone()
+        } else {
+            format!("{}/{}", self.directory, self.filename)
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -193,6 +209,16 @@ impl Package {
                         && check_id(&t.source_track_id).is_ok()
                 });
                 AudioNode {
+                    filename: node
+                        .path
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(&node.name)
+                        .to_owned(),
+                    composers: source
+                        .as_ref()
+                        .and_then(|t| t.composers.clone())
+                        .unwrap_or_default(),
                     id: node.node_id,
                     group: node.parent_id,
                     directory: node

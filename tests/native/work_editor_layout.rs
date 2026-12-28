@@ -186,3 +186,35 @@ fn cd_draft_actions_stay_visible_while_the_form_scrolls() {
         );
     }
 }
+
+#[test]
+fn cd_track_table_edits_individual_fields_and_deletes_only_the_selected_row() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = rt.block_on(http_fixture::session(|_| json!({})));
+    let activity = server.listen_activity(|| {});
+    let player = Player::new(|_| Err("No playback".into())).unwrap();
+    let mut panel = Panel::new(Services {
+        runtime: rt.handle(),
+        server: &server,
+        activity: &activity,
+        player: &player,
+    });
+    panel.editor.create(&kind("cd_album"), None);
+    panel.click("添加曲目");
+    panel.field_action("曲名", Role::TextInput, Action::Focus);
+    panel.frame(vec![egui::Event::Text("Opening".into())]);
+    panel.field_action("作曲", Role::TextInput, Action::Focus);
+    panel.frame(vec![egui::Event::Text("Composer".into())]);
+    let first = &panel.editor.dialog.as_ref().unwrap().data.discs[0].tracks[0];
+    assert_eq!(
+        (&*first.title, &*first.composer, first.number),
+        ("Opening", "Composer", 1)
+    );
+    panel.click("添加碟片");
+    panel.click("添加曲目");
+    panel.click("删除曲目");
+    let discs = &panel.editor.dialog.as_ref().unwrap().data.discs;
+    assert_eq!(discs.len(), 2);
+    assert!(discs[1].tracks.is_empty());
+    assert_eq!(discs[0].tracks[0].title, "Opening");
+}

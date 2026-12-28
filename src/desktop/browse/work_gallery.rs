@@ -150,9 +150,15 @@ impl Gallery {
                     2. * padding
                         + cover_height
                         + CAPTION_GAP
-                        + layout_lines(ui, &work.title, style::bold(ui, 15.), content_width, 2)
-                            .size()
-                            .y
+                        + layout_lines(
+                            ui,
+                            &work.title,
+                            style::bold(ui, 15.),
+                            content_width,
+                            usize::MAX,
+                        )
+                        .size()
+                        .y
                 }
             };
             let at = egui::pos2(col as f32 * (cell + gap), bottoms[col]);
@@ -272,10 +278,14 @@ impl Gallery {
                 } else {
                     style::text(dark)
                 };
-                let elided = lines(ui, caption, &work.title, style::bold(ui, 15.), ink, 2);
-                if masonry && elided && ui.rect_contains_pointer(caption) {
-                    response.clone().on_hover_text(&work.title);
-                }
+                lines(
+                    ui,
+                    caption,
+                    &work.title,
+                    style::bold(ui, 15.),
+                    ink,
+                    if masonry { usize::MAX } else { 2 },
+                );
             }
             if !masonry {
                 response.clone().on_hover_text(&work.title);

@@ -44,9 +44,9 @@ fn work_views_place_portrait_and_landscape_covers_in_the_chosen_layout() {
                 &items[0].title,
                 style::bold(ui, 15.),
                 content.width(),
-                2,
+                usize::MAX,
             );
-            assert_eq!(caption.rows.len(), 2);
+            assert!(caption.rows.len() > 2 && !caption.elided);
             assert_eq!(content.height(), tall + 8. + caption.size().y);
             assert!(tiles[2].0.top() < portrait.bottom());
             assert_eq!(tiles[2].0.left(), landscape.left());

@@ -3,6 +3,7 @@ mod queue;
 mod sequence;
 
 use crate::decode::{Event, Lifecycle, Worker};
+use crate::fade::Transition;
 use crate::output::Output;
 use crate::queue_order::QueueOrder;
 use crate::{
@@ -71,7 +72,7 @@ struct Actor {
     output: Output,
     output_device: Option<String>,
     fades: FadeSettings,
-    fade_in_ms: u64,
+    fade_in: Transition,
     paused: bool,
     processing: crate::audio::Processing,
 }
@@ -94,7 +95,7 @@ impl Actor {
             output: Output::default(),
             output_device: None,
             fades: FadeSettings::default(),
-            fade_in_ms: 0,
+            fade_in: Transition::Immediate,
             paused: false,
             processing: Default::default(),
         }
@@ -182,20 +183,19 @@ impl Actor {
         }
     }
     fn stop_output(&mut self) {
-        self.reset_media(false, 0);
+        self.reset_media(false, Transition::Immediate);
     }
 
-    fn reset_media(&mut self, drain_tail: bool, fade_ms: u64) {
-        self.output.detach(fade_ms);
+    fn reset_media(&mut self, drain_tail: bool, fade: Transition) {
+        self.detach(fade);
         self.state.output = Default::default();
         self.generation = self.decoder.cancel();
         self.presentation_generation += 1;
         self.sequence = None;
         self.seeks = None;
-        if !drain_tail && fade_ms == 0 {
+        if !drain_tail && fade.duration(self.fades) == 0 {
             self.output = Output::default();
         }
-        self.fade_in_ms = fade_ms;
         self.lifecycle = None;
         self.state.seekable = false;
         self.state.seek_range_ms = None;
@@ -220,7 +220,7 @@ impl Actor {
         if self.paused {
             let ms = self.fades.duration(self.fades.pause_ms);
             if self.output.clock.is_none() {
-                self.fade_in_ms = ms;
+                self.fade_in = Transition::Resume;
             }
             self.output.resume(ms);
         }
@@ -245,7 +245,7 @@ impl Actor {
         }
         if ended {
             // 曲终时保留输出设备，让系统缓冲区内的末尾样本实际播完。
-            self.reset_media(true, 0);
+            self.reset_media(true, Transition::Immediate);
             self.state.status = Status::Ended;
         }
         Ok(())
@@ -272,12 +272,11 @@ impl Actor {
             .send((revision, origin + target))
             .map_err(|_| "Decoder is unavailable.")?;
         self.revision = revision;
-        self.fade_in_ms = if self.paused {
-            0
+        self.detach(if self.paused {
+            Transition::Immediate
         } else {
-            self.fades.duration(self.fades.seek_ms)
-        };
-        self.output.detach(self.fade_in_ms);
+            Transition::Seek
+        });
         self.state.position_ms = target;
         self.state.status = if self.paused {
             Status::Paused
@@ -348,14 +347,11 @@ impl Actor {
         self.state.seekable = self.state.seek_range_ms.is_some();
         self.state.duration_ms = duration_ms.or(self.state.duration_ms);
         self.update_position(clock.position_ms())?;
+        clock.fades.configure(self.fades, self.track_tail_ms());
         clock
             .fades
             .incoming_ms
-            .store(self.fade_in_ms, Ordering::Relaxed);
-        clock
-            .fades
-            .track_tail_ms
-            .store(self.track_tail_ms(), Ordering::Release);
+            .store(self.fade_in.duration(self.fades), Ordering::Relaxed);
         Ok(())
     }
 

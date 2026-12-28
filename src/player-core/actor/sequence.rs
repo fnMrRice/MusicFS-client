@@ -1,4 +1,4 @@
-use super::{Actor, PlaybackMode, Status};
+use super::{Actor, PlaybackMode, Status, Transition};
 use crate::{CueRange, PlaybackRequest};
 
 /// 队列始终保留独立曲目。一次播放只记录同一来源的连续区间，避免持有整份队列快照。
@@ -53,12 +53,22 @@ impl CueSequence {
 }
 
 impl Actor {
+    pub(super) fn detach(&mut self, transition: Transition) {
+        // 有预读时，手动切歌或定位的旧输出最多播放到当前曲目的终点。
+        let end = self.sequence.as_ref().and_then(|run| {
+            run.remaining()
+                .get(1)
+                .map(|next| next.start_frames - run.cues[0].start_frames)
+        });
+        self.output.detach(transition, self.fades, end);
+        self.fade_in = transition;
+    }
+
     pub(super) fn start(&mut self, index: usize, drain_tail: bool) -> Result<(), String> {
-        // 显式换曲不能让已取消的连续流继续播放到下一段。
-        let fade = if self.seeks.is_some() && (drain_tail || self.sequence.is_none()) {
-            self.fades.duration(self.fades.track_ms)
+        let fade = if self.seeks.is_some() {
+            Transition::Track
         } else {
-            0
+            Transition::Immediate
         };
         self.load_track(index, drain_tail, fade, 0, false)
     }
@@ -67,7 +77,7 @@ impl Actor {
         &mut self,
         index: usize,
         drain_tail: bool,
-        fade: u64,
+        fade: Transition,
         position_ms: u64,
         paused: bool,
     ) -> Result<(), String> {
@@ -122,7 +132,7 @@ impl Actor {
                     .map_or(self.state.position_ms, |duration| {
                         self.state.position_ms.min(duration.saturating_sub(1))
                     });
-                return self.load_track(index, false, 0, position, self.paused);
+                return self.load_track(index, false, Transition::Immediate, position, self.paused);
             }
         }
         self.update_track_tail();

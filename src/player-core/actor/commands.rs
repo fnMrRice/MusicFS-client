@@ -80,10 +80,7 @@ impl Actor {
                 settings.normalize();
                 self.fades = settings;
                 self.output
-                    .update_fades(settings, self.track_tail_ms(), self.paused);
-                if !settings.enabled {
-                    self.fade_in_ms = 0;
-                }
+                    .update_fades(settings, self.fade_in, self.track_tail_ms(), self.paused);
                 Ok(())
             }
             PlayerCommand::AutoVolume { enabled } => {

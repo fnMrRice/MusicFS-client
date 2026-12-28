@@ -1,3 +1,4 @@
+use crate::fade::Transition;
 use crate::pcm::{Clock, PcmSource};
 use crate::{
     audio::{OutputStatus, Processing},
@@ -69,9 +70,22 @@ pub struct Output {
     device: Option<DeviceStream>,
     sink: Option<Sink>,
     source_return: Option<Receiver<Box<RenderSource>>>,
-    retiring: Option<(Sink, Arc<crate::pause::PauseControl>)>,
+    retiring: Option<Retiring>,
     pub clock: Option<Clock>,
     control: Option<GraphControl>,
+}
+
+struct Retiring {
+    sink: Sink,
+    gate: Arc<crate::pause::PauseControl>,
+    clock: Clock,
+    transition: Transition,
+}
+
+impl Drop for Retiring {
+    fn drop(&mut self) {
+        self.clock.cancel();
+    }
 }
 struct DeviceStream {
     stream: OutputStream,
@@ -188,9 +202,20 @@ impl Output {
         volume: f32,
         paused: bool,
     ) {
-        self.control = Some(control);
         let sink = Sink::connect_new(self.device.as_ref().unwrap().stream.mixer());
         sink.set_volume(volume);
+        self.connect_sink(source, control, clock, sink, paused);
+    }
+
+    pub(crate) fn connect_sink(
+        &mut self,
+        source: Box<RenderSource>,
+        control: GraphControl,
+        clock: Clock,
+        sink: Sink,
+        paused: bool,
+    ) {
+        self.control = Some(control);
         if paused || self.retiring.is_some() {
             sink.pause();
         }
@@ -199,7 +224,13 @@ impl Output {
         self.sink = Some(sink);
     }
 
-    pub fn detach(&mut self, duration_ms: u64) {
+    pub fn detach(
+        &mut self,
+        transition: Transition,
+        settings: crate::FadeSettings,
+        cue_end: Option<u32>,
+    ) {
+        let duration_ms = transition.duration(settings);
         self.source_return = None;
         if duration_ms == 0 {
             self.retiring = None;
@@ -208,11 +239,15 @@ impl Output {
             (self.sink.take(), self.clock.take(), self.control.take())
         {
             if duration_ms > 0 && !sink.is_paused() && !sink.empty() && clock.started() {
-                clock
-                    .fades
-                    .retiring_ms
-                    .store(duration_ms, Ordering::Release);
-                self.retiring = Some((sink, control.pause));
+                clock.retire(duration_ms, cue_end);
+                self.retiring = Some(Retiring {
+                    sink,
+                    gate: control.pause,
+                    clock,
+                    transition,
+                });
+            } else {
+                clock.cancel();
             }
         }
     }
@@ -224,20 +259,23 @@ impl Output {
     pub fn update_fades(
         &mut self,
         settings: crate::FadeSettings,
+        incoming: Transition,
         track_tail_ms: u64,
         paused: bool,
     ) {
         if let Some(clock) = &self.clock {
-            clock
-                .fades
-                .track_tail_ms
-                .store(track_tail_ms, Ordering::Release);
-            if !settings.enabled {
-                clock.fades.incoming_ms.store(0, Ordering::Relaxed);
+            clock.fades.configure(settings, track_tail_ms);
+            let duration = incoming.duration(settings);
+            if duration == 0 || !clock.started() {
+                clock.fades.incoming_ms.store(duration, Ordering::Relaxed);
             }
         }
-        if !settings.enabled {
-            self.retiring = None;
+        if self
+            .retiring
+            .as_ref()
+            .is_some_and(|old| old.transition.duration(settings) == 0)
+        {
+            self.finish_transition(paused);
         }
         if settings.duration(settings.pause_ms) == 0 {
             if paused {
@@ -279,14 +317,9 @@ impl Output {
         if self
             .retiring
             .as_ref()
-            .is_some_and(|(sink, gate)| sink.empty() || gate.silent.load(Ordering::Acquire))
+            .is_some_and(|old| old.sink.empty() || old.gate.silent.load(Ordering::Acquire))
         {
-            self.retiring = None;
-            if !paused {
-                if let Some(sink) = &self.sink {
-                    sink.play();
-                }
-            }
+            self.finish_transition(paused);
         }
         if paused
             && self
@@ -299,6 +332,15 @@ impl Output {
             }
         }
         Ok(())
+    }
+
+    fn finish_transition(&mut self, paused: bool) {
+        self.retiring = None;
+        if !paused {
+            if let Some(sink) = &self.sink {
+                sink.play();
+            }
+        }
     }
 
     pub fn resume(&self, ms: u64) {
@@ -317,8 +359,8 @@ impl Output {
                 sink.pause();
             }
         }
-        if let Some((_, gate)) = &self.retiring {
-            gate.pause(ms);
+        if let Some(old) = &self.retiring {
+            old.gate.pause(ms);
         }
         if let Some(control) = &self.control {
             control.pause.pause(ms);
@@ -329,7 +371,7 @@ impl Output {
         for sink in self
             .sink
             .iter()
-            .chain(self.retiring.iter().map(|(sink, _)| sink))
+            .chain(self.retiring.iter().map(|old| &old.sink))
         {
             sink.set_volume(volume);
         }

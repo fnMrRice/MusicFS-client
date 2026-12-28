@@ -208,7 +208,8 @@ fn decode(
         }
         let frame_samples = usize::from(channels);
         let block_samples = Block::aligned_samples(channels);
-        let (producer, source, clock) = PcmSource::pipe(channels, rate, origin_ms);
+        let (producer, mut source, clock) = PcmSource::pipe(channels, rate, origin_ms);
+        source.timeline(&job.request, duration_ms);
         let mut ready = Some(Event::Ready {
             revision,
             source: Box::new(source),

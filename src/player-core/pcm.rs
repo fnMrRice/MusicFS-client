@@ -28,6 +28,7 @@ impl Block {
 pub struct Clock {
     samples: Arc<AtomicU64>,
     samples_per_second: u64,
+    rate: u32,
     origin_ms: u64,
     pub fades: Arc<FadeControl>,
 }
@@ -39,6 +40,20 @@ impl Clock {
     pub fn position_ms(&self) -> u64 {
         let samples = self.samples.load(Ordering::Relaxed);
         self.origin_ms + samples.saturating_mul(1000) / self.samples_per_second
+    }
+
+    pub fn retire(&self, duration_ms: u64, cue_end: Option<u32>) {
+        // 分界按当前尝试的 PCM 帧数裁切。定位后扣除已跳过的部分，避免毫秒取整跨过分界。
+        let rate = u64::from(self.rate);
+        let end = cue_end.map_or(u64::MAX, |frame| {
+            (u64::from(frame) * rate / 75).saturating_sub(self.origin_ms * rate / 1000)
+        });
+        self.fades.retiring_end.store(end, Ordering::Relaxed);
+        self.fades.retiring_ms.store(duration_ms, Ordering::Release);
+    }
+
+    pub fn cancel(&self) {
+        self.fades.cancelled.store(true, Ordering::Release);
     }
 }
 
@@ -77,6 +92,11 @@ impl Drop for Producer {
 }
 
 impl PcmSource {
+    pub fn timeline(&mut self, request: &crate::PlaybackRequest, duration_ms: Option<u64>) {
+        self.envelope
+            .timeline(request, self.clock.origin_ms, duration_ms);
+    }
+
     pub fn pipe(channels: u16, rate: u32, origin_ms: u64) -> (Producer, Self, Clock) {
         let samples_per_second = u64::from(channels) * u64::from(rate);
         let fade_blocks = (samples_per_second * MAX_FADE_MS)
@@ -91,6 +111,7 @@ impl PcmSource {
         let clock = Clock {
             samples: Arc::new(AtomicU64::new(0)),
             origin_ms,
+            rate,
             samples_per_second,
             fades: fades.clone(),
         };
@@ -138,6 +159,9 @@ impl PcmSource {
 
     // 淡变和时钟跟随实际输出的媒体帧，预读以及欠载静音都不提前消耗进度。
     pub fn emit_frame(&mut self, has_media: bool) -> Option<f32> {
+        if self.clock.fades.cancelled.load(Ordering::Acquire) {
+            return None;
+        }
         if has_media {
             self.gain = self
                 .envelope

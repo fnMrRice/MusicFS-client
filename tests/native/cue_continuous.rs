@@ -4,6 +4,12 @@ use crate::tests::{test_audio_frames, track};
 use crate::CueRange;
 use std::sync::mpsc::{channel, Receiver};
 
+#[path = "cue_fades.rs"]
+mod cue_fades;
+
+#[path = "track_transitions.rs"]
+mod track_transitions;
+
 fn segment(id: &str, start: u32, end: u32) -> Track {
     let mut item = track(id);
     item.title = format!("Track {start}");
@@ -60,7 +66,22 @@ fn fixture() -> (Actor, Receiver<Call>) {
         Ok(media)
     })
     .unwrap();
-    (Actor::new(worker), events)
+    let mut actor = Actor::new(worker);
+    // 逐样本检查连续解码和切歌时钟，另行验证有淡变时的增益。
+    actor.fades.track_ms = 0;
+    (actor, events)
+}
+
+// 这些短音频都能一次装入 PCM 队列。等生产者发布准确的样本总数，再用测试线程高速拉取。
+fn decoded(clock: &crate::pcm::Clock) {
+    let until = std::time::Instant::now() + Duration::from_secs(3);
+    while !clock.fades.finished.load(Ordering::Acquire) {
+        assert!(
+            std::time::Instant::now() < until,
+            "Timed out decoding the synthetic clip"
+        );
+        std::thread::yield_now();
+    }
 }
 
 // 保留真实解码器、PCM、淡变和时钟，测试线程替代音频设备消费输出帧。
@@ -83,6 +104,7 @@ fn ready(actor: &mut Actor) -> RenderSource {
         } = event
         {
             assert_eq!(revision, actor.revision);
+            decoded(&clock);
             actor.prepare_output(&clock, duration_ms, seekable).unwrap();
             actor.output.clock = Some(clock);
             return RenderSource::new(*source, 1, &Default::default(), false).0;

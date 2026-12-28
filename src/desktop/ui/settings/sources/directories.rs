@@ -151,7 +151,12 @@ impl Editor {
             roots.push(v);
         }
         if matches!(self.action, Action::Add) {
-            let defaults = self.config.import_options.as_ref().map(|v| v.import_defaults.clone()).unwrap_or_default();
+            let defaults = self
+                .config
+                .import_options
+                .as_ref()
+                .map(|v| v.import_defaults.clone())
+                .unwrap_or_default();
             for (id, name, path) in &self.selected {
                 if self.config.roots.iter().any(|r| r.id == *id) {
                     continue;
@@ -186,7 +191,7 @@ impl Editor {
             let op = apply(&s, activity, &id, &rev, &key, body).await?;
             Ok(Outcome {
                 scan: if scan {
-                    Some(scans::auto_scan(&s, &id, &op).await)
+                    scans::auto_scan(&s, &id, &op).await.transpose()
                 } else {
                     None
                 },

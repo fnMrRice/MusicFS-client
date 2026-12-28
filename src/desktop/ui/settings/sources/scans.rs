@@ -9,23 +9,37 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "../../../../../tests/native/directory_scans.rs"]
+mod directory_scans;
+
+pub(super) fn supports_scan(provider: &Value) -> bool {
+    provider["capabilities"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item == "library.scan"))
+}
+
 async fn submit(
     s: &ServerSession,
     instance: &str,
     root: Option<&str>,
     key: &str,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     let providers: Vec<Value> = list(s, "/provider-instances").await?;
     let p = providers
         .iter()
         .find(|p| text(p, "id") == instance)
         .ok_or("Music source is unavailable.")?;
-    if !matches!(text(p, "availability"), "available" | "online")
-        || !p["capabilities"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|c| c == "library.scan"))
-    {
-        return Err("Music source does not support scanning.".into());
+    if !supports_scan(p) {
+        // 保存目录和提交扫描是两个操作。缺少可选能力时，仅跳过自动扫描。
+        return if root.is_none() {
+            Ok(None)
+        } else {
+            Err("Music source does not support scanning.".into())
+        };
+    }
+    if !matches!(text(p, "availability"), "available" | "online") {
+        return Err("Music source is unavailable.".into());
     }
     let revision = p
         .pointer("/configuration/schemaRevision")
@@ -55,13 +69,14 @@ async fn submit(
         .as_str()
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
+        .map(Some)
         .ok_or("Invalid scan submission.".into())
 }
 pub(super) async fn auto_scan(
     s: &ServerSession,
     instance: &str,
     operation: &str,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     submit(s, instance, None, operation).await
 }
 
@@ -129,8 +144,15 @@ impl Scans {
         svc: Services<'_>,
         instance: &str,
         refresh: bool,
+        discover: bool,
     ) -> bool {
-        self.current.poll();
+        if discover {
+            self.current.poll();
+        } else {
+            // 能力已撤销时丢弃过期发现请求。已提交且持有回执的任务仍按任务 ID 追踪。
+            self.current = Load::default();
+            self.status_revision = None;
+        }
         // 提交回执到达后再认领发现的任务，避免与当前窗口刚发起的扫描重复跟踪。
         if !self.jobs.iter().any(|job| job.receipt.busy()) {
             if let Some(id) = self
@@ -143,8 +165,11 @@ impl Scans {
             }
         }
         let revision = svc.activity.revisions().scans;
-        let retry = self.current.status(ui);
-        if !self.current.busy() && (self.status_revision != Some(revision) || retry || refresh) {
+        let retry = discover && self.current.status(ui);
+        if discover
+            && !self.current.busy()
+            && (self.status_revision != Some(revision) || retry || refresh)
+        {
             self.status_revision = Some(revision);
             let (s, id) = (svc.server.clone(), path_id(instance));
             self.current.start(ui, svc, async move {
@@ -182,7 +207,9 @@ impl Job {
             self.key.clone(),
         );
         self.receipt.start(ui, svc, async move {
-            submit(&s, &id, root.as_deref(), &key).await
+            submit(&s, &id, root.as_deref(), &key)
+                .await?
+                .ok_or_else(|| "Music source does not support scanning.".into())
         });
     }
     fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, instance: &str) -> bool {

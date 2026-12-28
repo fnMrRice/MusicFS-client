@@ -42,6 +42,7 @@ pub(super) struct Sources {
     searches: HashMap<String, anonymous::Search>,
     album: album::Order,
     directory_request: Option<String>,
+    capability_revision: Option<u64>,
 }
 
 impl Sources {
@@ -55,16 +56,25 @@ impl Sources {
         self.directory_request = Some(id);
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, cd_plugin: Option<&str>) {
         let refresh = style::button(ui, tr("刷新音乐源")).clicked();
+        self.providers.poll();
+        self.online.poll();
+        self.plugins.poll();
+        let revision = svc.activity.revisions().capabilities;
+        let idle = !self.providers.busy() && !self.online.busy() && !self.plugins.busy();
+        let changed = idle
+            && self
+                .capability_revision
+                .replace(revision)
+                .is_some_and(|old| old != revision);
         for (key, path, load) in [
             ("providers", "/provider-instances", &mut self.providers),
             ("online", "/online-instances", &mut self.online),
             ("plugins", "/admin/plugins", &mut self.plugins),
         ] {
-            load.poll();
             let retry = ui.push_id(key, |ui| load.status(ui)).inner;
-            if load.initial() || retry || refresh {
+            if load.initial() || retry || refresh || changed {
                 let server = svc.server.clone();
                 load.start(ui, svc, async move { list(&server, path).await });
             }
@@ -94,6 +104,15 @@ impl Sources {
         }
         let plugins = self.plugins.value.as_deref().unwrap_or_default();
         for plugin in plugins.iter().filter(|p| is_directory_plugin(p)) {
+            let kind = DirectoryKind::from_declaration(
+                text(&plugin["plugin"], "id"),
+                plugin["plugin"]["type"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+                cd_plugin,
+            );
             for instance in plugin["instances"].as_array().into_iter().flatten() {
                 let id = text(instance, "instanceId");
                 if !visible.insert(id) {
@@ -109,15 +128,10 @@ impl Sources {
                     if open {
                         title.scroll_to_me(Some(egui::Align::Min));
                     }
-                    self.locals.entry(id.into()).or_default().show(
-                        ui,
-                        svc,
-                        instance,
-                        provider,
-                        open,
-                        refresh,
-                        text(&plugin["plugin"], "id"),
-                    );
+                    self.locals
+                        .entry(id.into())
+                        .or_default()
+                        .show(ui, svc, instance, provider, open, refresh, kind);
                     ui.separator();
                 });
             }
@@ -147,15 +161,43 @@ fn is_source(v: &Value) -> bool {
         .is_some_and(|types| types.iter().any(|t| t == "music-source"))
 }
 
-pub(super) const CD_ALBUM_PLUGIN: &str = "musicfs.plugin.content.cd_album";
-pub(super) const LOCAL_MUSIC_PLUGIN: &str = "musicfs.plugin.source.localfiles";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DirectoryKind {
+    Music,
+    CdAlbum,
+    Other,
+}
 
-pub(super) fn directory_prompt(plugin_id: &str) -> &'static str {
-    tr(match plugin_id {
-        CD_ALBUM_PLUGIN => "请选择「本地文件读取」插件授权的可读目录或其子目录。",
-        LOCAL_MUSIC_PLUGIN => "可从「本地文件读取」授权的本机目录或其他资源插件提供的远程位置选择音乐目录。",
-        _ => "只能选择服务端允许访问的目录或其子目录。这里显示的是服务端的文件夹。",
-    })
+impl DirectoryKind {
+    pub(super) fn from_declaration<'a>(
+        id: &str,
+        types: impl Iterator<Item = &'a str>,
+        cd_plugin: Option<&str>,
+    ) -> Self {
+        if !id.is_empty() && Some(id) == cd_plugin {
+            return Self::CdAlbum;
+        }
+        let mut kind = Self::Other;
+        for role in types {
+            match role {
+                // 内容插件的专用导入流程由对应的作品库负责。声明尚未加载时也要避免误发自动扫描。
+                "content-type" => return Self::Other,
+                "music-source" => kind = Self::Music,
+                _ => {}
+            }
+        }
+        kind
+    }
+
+    pub(super) fn prompt(self) -> &'static str {
+        tr(match self {
+            Self::CdAlbum => "请选择「本地文件读取」插件授权的可读目录或其子目录。",
+            Self::Music => {
+                "可从「本地文件读取」授权的本机目录或其他资源插件提供的远程位置选择音乐目录。"
+            }
+            Self::Other => "只能选择服务端允许访问的目录或其子目录。这里显示的是服务端的文件夹。",
+        })
+    }
 }
 
 fn is_directory_plugin(plugin: &Value) -> bool {

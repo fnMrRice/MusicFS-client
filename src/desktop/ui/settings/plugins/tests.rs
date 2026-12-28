@@ -49,7 +49,7 @@ fn database_entries_show_selection_and_only_the_selected_backend_has_health() {
             let mut expanded = initially_expanded;
             let output = egui::Context::default().run(Default::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    entry::show(ui, &plugin, None, &mut expanded, true);
+                    entry::show(ui, &plugin, None, &mut expanded, true, None);
                 });
             });
             let has_text = |label| {
@@ -147,7 +147,7 @@ fn browses_plugins_and_changes_an_isolated_instance() {
     let mut plugins = Plugins::default();
     let tick = |plugins: &mut Plugins| {
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| plugins.show(ui, svc));
+            egui::CentralPanel::default().show(ctx, |ui| plugins.show(ui, svc, None));
         });
         assert!(plugins.list.error.is_none(), "{:?}", plugins.list.error);
         assert!(plugins.online.error.is_none(), "{:?}", plugins.online.error);

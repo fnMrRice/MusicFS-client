@@ -33,7 +33,7 @@ impl Plugins {
         self.directory.take()
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>, cd_plugin: Option<&str>) {
         let ctx = ui.ctx().clone();
         let path = "/admin/plugins";
         self.list.update(&ctx, svc, path);
@@ -116,7 +116,14 @@ impl Plugins {
                 let writable = snapshot.writable && !self.list.busy() && !self.switches.busy();
                 let command = ui
                     .push_id(&p.plugin.id, |ui| {
-                        entry::show(ui, p, self.online.data.as_ref(), &mut expanded, writable)
+                        entry::show(
+                            ui,
+                            p,
+                            self.online.data.as_ref(),
+                            &mut expanded,
+                            writable,
+                            cd_plugin,
+                        )
                     })
                     .inner;
                 if expanded {

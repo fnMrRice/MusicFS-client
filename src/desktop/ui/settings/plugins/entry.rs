@@ -18,6 +18,7 @@ pub(super) fn show(
     online: Option<&Online>,
     expanded: &mut bool,
     writable: bool,
+    cd_plugin: Option<&str>,
 ) -> Option<Command> {
     let mut result = None;
     let directory_source = plugin
@@ -169,7 +170,12 @@ pub(super) fn show(
                 }
                 if instance.runtime_state == "pending_configuration" {
                     ui.weak(if directory_source {
-                        super::super::sources::directory_prompt(&plugin.plugin.id)
+                        super::super::sources::DirectoryKind::from_declaration(
+                            &plugin.plugin.id,
+                            plugin.plugin.types.iter().map(String::as_str),
+                            cd_plugin,
+                        )
+                        .prompt()
                     } else if plugin.plugin.id == "musicfs.plugin.decoder.ffmpeg" {
                         tr("请在服务端配置可用的 FFmpeg 和 ffprobe 路径。")
                     } else {

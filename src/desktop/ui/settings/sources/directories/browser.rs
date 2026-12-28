@@ -1,5 +1,6 @@
 mod row;
 
+use super::super::DirectoryKind;
 use super::{get, path_id, Load, Root, Services};
 use crate::{i18n::tr, ui::style};
 use eframe::egui;
@@ -118,7 +119,7 @@ impl Browser {
         instance: &str,
         roots: &[Root],
         selected: &mut Vec<(String, String, String)>,
-        plugin_id: &str,
+        kind: DirectoryKind,
     ) {
         let mut tree = Tree {
             svc,
@@ -146,12 +147,12 @@ impl Browser {
                         ui.spacing_mut().item_spacing.y = 2.;
                         tree.branch(ui, &mut self.root, None, 0);
                         if self.root.empty() {
-                            let message = match plugin_id {
-                                super::super::LOCAL_MUSIC_PLUGIN => tr("暂无可选目录。请在「本地文件读取」的「可读目录」中添加本机目录，或在对应读取插件 YAML 的 locations 中配置远程位置。"),
+                            let message = match kind {
+                                DirectoryKind::Music => tr("暂无可选目录。请在「本地文件读取」的「可读目录」中添加本机目录，或在对应读取插件 YAML 的 locations 中配置远程位置。"),
                                 _ => tr("暂无可选目录"),
                             };
                             let response = ui.weak(message);
-                            if plugin_id == super::super::CD_ALBUM_PLUGIN {
+                            if kind == DirectoryKind::CdAlbum {
                                 response.on_hover_text(tr("请在插件管理的「本地文件读取」配置中添加可读目录。"));
                             }
                         }

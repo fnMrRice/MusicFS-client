@@ -2,7 +2,7 @@ use super::{
     api::{get, path_id, text, Load},
     directories::{Action, Config, Editor, Event},
     scans::Scans,
-    Services,
+    DirectoryKind, Services,
 };
 use crate::{i18n::tr, ui::style};
 use eframe::egui;
@@ -27,7 +27,7 @@ impl Local {
         provider: Option<&Value>,
         open: bool,
         refresh: bool,
-        plugin_id: &str,
+        kind: DirectoryKind,
     ) {
         let id = text(instance, "instanceId");
         if open {
@@ -35,14 +35,12 @@ impl Local {
         }
         self.config.poll();
         self.stats.poll();
-        let ready = text(instance, "runtimeState") == "ready"
-            && provider.is_some_and(|p| {
-                matches!(text(p, "availability"), "available" | "online")
-                    && p["capabilities"]
-                        .as_array()
-                        .is_some_and(|a| a.iter().any(|c| c == "library.scan"))
-            });
-        let finished = self.scans.show(ui, svc, id, refresh);
+        let state = text(instance, "runtimeState");
+        let supported = provider.is_some_and(super::scans::supports_scan);
+        let ready = supported
+            && state == "ready"
+            && provider.is_some_and(|p| matches!(text(p, "availability"), "available" | "online"));
+        let finished = self.scans.show(ui, svc, id, refresh, supported);
         let reload = self.config.status(ui) || self.config.initial() || refresh;
         if reload {
             let (s, id) = (svc.server.clone(), path_id(id));
@@ -68,30 +66,32 @@ impl Local {
             if style::button(ui, tr("添加本地目录")).clicked() {
                 action = Some(Action::Add);
             }
-            if style::add_button(
-                ui,
-                ready && config.roots.iter().any(|r| !self.scans.active(&r.id)),
-                egui::Button::new(tr("刷新全部目录")),
-            )
-            .clicked()
+            if supported
+                && style::add_button(
+                    ui,
+                    ready && config.roots.iter().any(|r| !self.scans.active(&r.id)),
+                    egui::Button::new(tr("刷新全部目录")),
+                )
+                .clicked()
             {
                 for r in &config.roots {
                     self.scans.refresh(ui, svc, id, &r.id, &r.name);
                 }
             }
         });
-        if plugin_id == super::CD_ALBUM_PLUGIN && text(instance, "runtimeState") == "disabled" {
+        if kind == DirectoryKind::CdAlbum && state == "disabled" {
             ui.weak(tr("此抓轨来源已禁用。可先设置目录，启用来源后再导入专辑。"));
         } else if !ready
-            && plugin_id != super::CD_ALBUM_PLUGIN
-            && text(instance, "runtimeState") != "pending_configuration"
+            && supported
+            && kind != DirectoryKind::CdAlbum
+            && state != "pending_configuration"
         {
             ui.weak(tr("音乐来源尚未就绪，请在插件管理中检查实例状态。"));
         }
         if config.roots.is_empty() {
             ui.weak(tr("暂无已添加目录"));
-            if plugin_id == super::LOCAL_MUSIC_PLUGIN {
-                ui.weak(super::directory_prompt(plugin_id));
+            if kind == DirectoryKind::Music {
+                ui.weak(kind.prompt());
             }
         }
         for root in &config.roots {
@@ -124,12 +124,13 @@ impl Local {
                         if style::button(ui, tr("删除")).clicked() {
                             action = Some(Action::Remove(root.id.clone()));
                         }
-                        if style::add_button(
-                            ui,
-                            ready && !self.scans.active(&root.id),
-                            egui::Button::new(tr("刷新元数据")),
-                        )
-                        .clicked()
+                        if supported
+                            && style::add_button(
+                                ui,
+                                ready && !self.scans.active(&root.id),
+                                egui::Button::new(tr("刷新元数据")),
+                            )
+                            .clicked()
                         {
                             self.scans.refresh(ui, svc, id, &root.id, &root.name);
                         }
@@ -138,17 +139,16 @@ impl Local {
             });
         }
         if let Some(a) = action {
-            if self.editor.is_none() {
-                let mut editor = Editor::new(config.clone(), a);
-                editor.scan_after_save = plugin_id != super::CD_ALBUM_PLUGIN;
-                self.editor = Some(editor);
-            }
+            self.editor
+                .get_or_insert_with(|| Editor::new(config.clone(), a));
         }
-        if let Some(event) = self
-            .editor
-            .as_mut()
-            .and_then(|editor| editor.show(ui, svc, id, plugin_id))
-        {
+        if let Some(event) = self.editor.as_mut().and_then(|editor| {
+            // 首次添加目录可能让待配置的来源获得扫描能力，保存成功后重新查询。
+            editor.scan_after_save = kind == DirectoryKind::Music
+                && state != "disabled"
+                && (supported || provider.is_none() || state == "pending_configuration");
+            editor.show(ui, svc, id, kind)
+        }) {
             self.editor = None;
             match event {
                 Event::Close => {}
@@ -184,4 +184,95 @@ fn bytes(n: u64) -> String {
         unit += 1;
     }
     format!("{size:.1} {}", ["B", "KiB", "MiB", "GiB", "TiB"][unit])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::http_fixture;
+    use musicfs_player_core::Player;
+    use serde_json::json;
+
+    #[test]
+    fn directory_controls_follow_roles_capabilities_and_current_configuration() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let server = runtime.block_on(http_fixture::session(|_| json!({})));
+        let activity = server.listen_activity(|| {});
+        let player = Player::new(|_| Err("Unexpected playback".into())).unwrap();
+        let svc = Services {
+            runtime: runtime.handle(),
+            server: &server,
+            activity: &activity,
+            player: &player,
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut local = Local::default();
+        local.config.value = Some(
+            serde_json::from_value(
+                json!({"revision":"r1","roots":[{"id":"first","name":"Files"}]}),
+            )
+            .unwrap(),
+        );
+        local.stats.value = Some(json!({"roots":[]}));
+        let music = DirectoryKind::from_declaration(
+            "other.music",
+            ["music-source"].into_iter(),
+            Some("other.discs"),
+        );
+        let roles = ["music-source", "content-type"];
+        let cd =
+            DirectoryKind::from_declaration("other.discs", roles.into_iter(), Some("other.discs"));
+        let pending = DirectoryKind::from_declaration("other.discs", roles.into_iter(), None);
+        assert_eq!(
+            (music, cd, pending),
+            (
+                DirectoryKind::Music,
+                DirectoryKind::CdAlbum,
+                DirectoryKind::Other
+            )
+        );
+
+        // 编辑窗口打开后能力仍可能变化。抓轨目录保留手动刷新，但保存时只更新目录配置。
+        for (kind, state, supported, scan_after_save) in [
+            (music, "ready", false, false),
+            (music, "pending_configuration", false, true),
+            (music, "ready", true, true),
+            (music, "disabled", true, false),
+            (cd, "ready", true, false),
+            (pending, "ready", true, false),
+            (music, "ready", false, false),
+        ] {
+            let instance = json!({"instanceId":"custom","runtimeState":state});
+            let capabilities = if supported {
+                vec!["library.scan"]
+            } else {
+                vec![]
+            };
+            let provider = json!({"availability":"available","capabilities":capabilities});
+            let output = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    local.show(ui, svc, &instance, Some(&provider), true, false, kind);
+                });
+            });
+            let tree = output.platform_output.accesskit_update.unwrap();
+            for label in ["刷新全部目录", "刷新元数据"] {
+                let button = tree
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(tr(label)));
+                assert_eq!(button.is_some(), supported);
+                if let Some((_, button)) = button {
+                    assert_eq!(button.is_disabled(), state != "ready");
+                }
+            }
+            assert_eq!(
+                local.editor.as_ref().unwrap().scan_after_save,
+                scan_after_save
+            );
+        }
+    }
 }

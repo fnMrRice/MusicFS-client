@@ -92,9 +92,14 @@ impl Settings {
         ui: &mut egui::Ui,
         svc: Services<'_>,
         prefs: &Preferences,
+        work_types: &[musicfs_server_adapter::WorkType],
         busy: bool,
         action: &mut Option<HostAction>,
     ) {
+        let cd_plugin = work_types
+            .iter()
+            .find(|t| t.id == "cd_album")
+            .map(|t| t.plugin_id.as_str());
         let labels = std::array::from_fn::<_, { SECTIONS.len() }, _>(|i| (i, tr(SECTIONS[i])));
         if let Some(index) = style::tabs(ui, "settings-tabs", self.tab, &labels) {
             self.tab = index;
@@ -105,9 +110,9 @@ impl Settings {
             .show(ui, |ui| {
                 let info = &svc.server.info;
                 match self.tab {
-                    0 => self.sources.show(ui, svc),
+                    0 => self.sources.show(ui, svc, cd_plugin),
                     1 => {
-                        self.plugins.show(ui, svc);
+                        self.plugins.show(ui, svc, cd_plugin);
                         if let Some(id) = self.plugins.take_directory_request() {
                             self.sources.open_directory(id);
                             self.tab = 0;

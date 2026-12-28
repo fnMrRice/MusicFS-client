@@ -7,7 +7,7 @@ mod http_fixture;
 
 #[test]
 fn empty_local_music_picker_explains_local_and_remote_folder_settings() {
-    use super::super::LOCAL_MUSIC_PLUGIN;
+    use super::super::DirectoryKind;
     use musicfs_player_core::Player;
     use std::time::Instant;
 
@@ -34,7 +34,7 @@ fn empty_local_music_picker_explains_local_and_remote_folder_settings() {
     loop {
         let frame = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                editor.show(ui, svc, "local-music", LOCAL_MUSIC_PLUGIN);
+                editor.show(ui, svc, "local-music", DirectoryKind::Music);
             });
         });
         let tree = frame.platform_output.accesskit_update.unwrap();
@@ -45,7 +45,7 @@ fn empty_local_music_picker_explains_local_and_remote_folder_settings() {
             .flatten()
             .collect();
         if labels.contains(&tr("暂无可选目录。请在「本地文件读取」的「可读目录」中添加本机目录，或在对应读取插件 YAML 的 locations 中配置远程位置。")) {
-            assert!(labels.contains(&super::super::directory_prompt(LOCAL_MUSIC_PLUGIN)));
+            assert!(labels.contains(&DirectoryKind::Music.prompt()));
             break;
         }
         assert!(
@@ -173,7 +173,7 @@ fn isolated_sources_directory_scan_and_watch_round_trip() {
         )
         .await
         .unwrap();
-        let job = scans::auto_scan(&s, id, &op).await.unwrap();
+        let job = scans::auto_scan(&s, id, &op).await.unwrap().unwrap();
         let read: Config = get(&s, &config_path).await.unwrap();
         assert_eq!(
             read.roots

@@ -399,7 +399,8 @@ impl SignedUi {
                     );
                 }
                 if self.screen == Screen::Settings {
-                    self.settings.show(ui, svc, prefs, busy, &mut action);
+                    self.settings
+                        .show(ui, svc, prefs, self.browse.types(), busy, &mut action);
                 } else {
                     self.page(ui, svc);
                     if self.catalog.matching.take_plugin_settings() {

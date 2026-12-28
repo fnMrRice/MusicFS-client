@@ -1,3 +1,4 @@
+use super::super::DirectoryKind;
 use super::{options_ui, visibility_options, Action, Editor, Event, Services};
 use crate::{i18n::tr, ui::style};
 use eframe::egui;
@@ -8,7 +9,7 @@ impl Editor {
         ui: &mut egui::Ui,
         svc: Services<'_>,
         instance: &str,
-        plugin_id: &str,
+        kind: DirectoryKind,
     ) -> Option<Event> {
         if self.save.poll() {
             return self.save.value.take().map(Event::Saved);
@@ -29,8 +30,8 @@ impl Editor {
                 ui.add_enabled_ui(self.can_edit(), |ui| {
                     match self.action {
                         Action::Add => {
-                            ui.weak(super::super::directory_prompt(plugin_id));
-                            self.browser.show(ui, svc, instance, &self.config.roots, &mut self.selected, plugin_id);
+                            ui.weak(kind.prompt());
+                            self.browser.show(ui, svc, instance, &self.config.roots, &mut self.selected, kind);
                         }
                         Action::Edit(_) => {
                             ui.label(tr("目录名称"));
@@ -85,7 +86,7 @@ impl Editor {
             instance,
             &self.config.roots,
             &mut self.selected,
-            super::super::CD_ALBUM_PLUGIN,
+            DirectoryKind::CdAlbum,
         );
         let current = self.selected.first().map(|v| &v.0);
         if previous.as_ref() != current {

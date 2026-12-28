@@ -22,6 +22,7 @@ pub struct StreamLease {
     pub source_id: String,
     pub seek_range_ms: Option<(u64, u64)>,
     pub cue: Option<CueRange>,
+    pub cue_next: Vec<CueRange>,
     pub position_origin_ms: u64,
     pub time_restart: bool,
     pub(crate) url: Url,
@@ -60,22 +61,44 @@ struct Descriptor {
     seekable_range: Option<SeekRange>,
     #[serde(default, deserialize_with = "CueRange::optional")]
     cue: Option<CueRange>,
+    #[serde(default, deserialize_with = "cue_next")]
+    cue_next: Vec<CueRange>,
     position_origin_ms: u64,
     output_profile: Profile,
 }
 
+// 单曲响应省略 cueNext。显式空数组和 null 都意味着协商不一致。
+fn cue_next<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<CueRange>, D::Error> {
+    let next = Vec::deserialize(d)?;
+    if next.is_empty() {
+        return Err(serde::de::Error::custom("Empty CUE continuation."));
+    }
+    Ok(next)
+}
+
 impl Descriptor {
-    fn matches_cue(&self, expected: Option<CueRange>) -> bool {
-        if self.cue != expected {
+    fn matches_cue(&self, expected: Option<CueRange>, next: &[CueRange]) -> bool {
+        if self.cue != expected || self.cue_next != next {
             return false;
         }
-        let Some(cue) = expected else { return true };
+        let Some(first) = expected else {
+            return next.is_empty();
+        };
+        let Some(cue) = first.joined(next) else {
+            return false;
+        };
         let Some(range) = &self.seekable_range else {
             return false;
         };
+        // 末曲省略终点时，文件仍须覆盖末曲起点。整段时长只在合并后取整。
+        let last = next.last().copied().unwrap_or(first);
+        let last_start_ms = (u64::from(last.start_frames - first.start_frames) * 1000).div_ceil(75);
         self.delivery_mode == "processed"
             && self.seek_mode == "timeRestart"
             && range.start_ms == 0
+            && range.end_ms > last_start_ms
             && self.position_origin_ms < range.end_ms
             && cue
                 .duration_ms(None)
@@ -138,9 +161,12 @@ impl ServerSession {
         source_track_id: &str,
         forced_source_track_id: Option<&str>,
         cue: Option<CueRange>,
+        cue_next: &[CueRange],
         mimes: &[&str],
     ) -> Result<StreamLease> {
-        if cue.is_some_and(|c| !c.is_valid() || !track_id.is_empty()) {
+        if cue.map_or(!cue_next.is_empty(), |first| {
+            !track_id.is_empty() || first.joined(cue_next).is_none()
+        }) {
             return Err("Invalid CUE segment or source.".into());
         }
         if let Some(id) = forced_source_track_id {
@@ -155,7 +181,14 @@ impl ServerSession {
             self.playback_source(track_id, forced_source_track_id)
                 .await?
         };
-        let body = create_body(track_id, &source, forced_source_track_id, cue, mimes);
+        let body = create_body(
+            track_id,
+            &source,
+            forced_source_track_id,
+            cue,
+            cue_next,
+            mimes,
+        );
         let reply = self
             .command("POST", "/playback/sessions", Some(body))
             .await?;
@@ -165,7 +198,7 @@ impl ServerSession {
                 .ok_or("Missing MusicFS playback session.")?,
         )?
         .to_owned();
-        let result = self.parse_descriptor(reply, &id, &source, mimes, cue, 0);
+        let result = self.parse_descriptor(reply, &id, &source, mimes, (cue, cue_next), 0);
         if result.is_err() {
             let _ = self
                 .command("DELETE", &format!("/playback/sessions/{id}"), None)
@@ -180,7 +213,7 @@ impl ServerSession {
         id: &str,
         source: &str,
         mimes: &[&str],
-        cue: Option<CueRange>,
+        (cue, cue_next): (Option<CueRange>, &[CueRange]),
         origin: u64,
     ) -> Result<StreamLease> {
         let d: Descriptor =
@@ -192,7 +225,7 @@ impl ServerSession {
         ));
         if d.source_track_id != source
             || d.session_id != id
-            || !d.matches_cue(cue)
+            || !d.matches_cue(cue, cue_next)
             || d.position_origin_ms != origin
             || d.dsp_execution != "client"
             || d.stream_url != url.path()
@@ -221,13 +254,14 @@ impl ServerSession {
             time_restart: d.seek_mode == "timeRestart" && d.delivery_mode == "processed",
             position_origin_ms: d.position_origin_ms,
             cue,
+            cue_next: d.cue_next,
             seek_range_ms: d.seekable_range.map(|r| (r.start_ms, r.end_ms)),
             owner: self.active.clone(),
             closed: Arc::new(AtomicBool::new(false)),
         })
     }
 
-    /// 服务端定位会更换 attempt。只有核对曲内时间、区间和音频表示后才切换读取地址。
+    /// 服务端定位会更换 attempt。核对相对首曲的时间、全部区间和音频表示后才切换地址。
     pub async fn seek_playback(&self, lease: &mut StreamLease, position_ms: u64) -> Result<()> {
         self.check_stream(lease)?;
         if !lease.time_restart
@@ -251,7 +285,7 @@ impl ServerSession {
             &lease.id,
             &lease.source_id,
             &[&lease.mime],
-            lease.cue,
+            (lease.cue, &lease.cue_next),
             position_ms,
         )?;
         if !next.time_restart
@@ -304,6 +338,7 @@ fn create_body(
     source_id: &str,
     forced_source_id: Option<&str>,
     cue: Option<CueRange>,
+    cue_next: &[CueRange],
     mimes: &[&str],
 ) -> Value {
     let formats: Vec<Value> = mimes
@@ -320,6 +355,9 @@ fn create_body(
     }
     if let Some(cue) = cue {
         body["cue"] = json!(cue);
+    }
+    if !cue_next.is_empty() {
+        body["cueNext"] = json!(cue_next);
     }
     body
 }
@@ -348,8 +386,9 @@ mod tests {
 
     #[test]
     fn work_track_uses_only_its_source_identity() {
-        let body = super::create_body("", "work-audio", None, None, &["audio/wav"]);
+        let body = super::create_body("", "work-audio", None, None, &[], &["audio/wav"]);
         assert!(body.get("cue").is_none());
+        assert!(body.get("cueNext").is_none());
         assert!(body["preferences"].get("forceProcessing").is_none());
         assert_eq!(body["preferences"]["dspExecution"], "client");
         assert_eq!(body["capabilities"]["nativeHttp"], true);

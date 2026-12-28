@@ -19,6 +19,21 @@ fn end_frame<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, 
 
 impl CueRange {
     pub const LIMIT: u32 = 24 * 60 * 60 * 75;
+    pub const MAX_NEXT: usize = 998;
+
+    /// 合并相邻的源文件区间。起点和终点始终用帧表示，避免逐曲取整累积误差。
+    pub fn joined(mut self, next: &[Self]) -> Option<Self> {
+        if !self.is_valid() || next.len() > Self::MAX_NEXT {
+            return None;
+        }
+        for cue in next {
+            if self.end_frames != Some(cue.start_frames) || !cue.is_valid() {
+                return None;
+            }
+            self.end_frames = cue.end_frames;
+        }
+        Some(self)
+    }
 
     // 省略 cue 表示整轨。显式 null 或无效区间不能退化为整轨。
     pub fn optional<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Self>, D::Error> {
@@ -55,6 +70,31 @@ impl CueRange {
 #[cfg(test)]
 mod tests {
     use super::CueRange;
+
+    #[test]
+    fn join_cue_ranges_requires_adjacent_frames_and_at_most_999_tracks() {
+        let cue = |start| CueRange {
+            start_frames: start,
+            end_frames: Some(start + 1),
+        };
+        let first = cue(1);
+        assert_eq!(first.joined(&[]), Some(first));
+        assert_eq!(
+            first.joined(&[cue(2), cue(3)]).unwrap().duration_ms(None),
+            Some(40)
+        );
+        assert!(first.joined(&[cue(3)]).is_none());
+        assert!(first.joined(&[cue(1)]).is_none());
+        let last = CueRange {
+            start_frames: 2,
+            end_frames: None,
+        };
+        assert_eq!(first.joined(&[last]).unwrap().end_frames, None);
+        assert!(first.joined(&[last, cue(3)]).is_none());
+        let rest = (2..=1000).map(cue).collect::<Vec<_>>();
+        assert!(first.joined(&rest[..998]).is_some());
+        assert!(first.joined(&rest).is_none());
+    }
 
     #[test]
     fn cue_rounds_the_track_length_up_once_and_allows_an_open_final_range() {

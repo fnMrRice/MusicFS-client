@@ -93,9 +93,11 @@ Client 内部 PlayerCore 快照/事件是另一套版本化协议；Server 能�
 
 普通曲库读取 `/library/tracks`。播放前按曲目 ID 查询最新可用来源，指定的来源保持固定。作品包的音轨则直接使用授权的来源曲目标识。
 
-分段播放通过 WebSocket 向 `POST /playback/sessions` 提交顶层 `cue` 和 `sourceTrackId`。客户端核对回显的帧区间、`processed`、`timeRestart`、音频格式及流地址。初始 `positionOriginMs` 和 `seekableRange.startMs` 均为 0，`seekableRange.endMs` 为曲长。校验失败时释放会话并提示错误。
+分段播放通过 WebSocket 向 `POST /playback/sessions` 提交顶层 `cue` 和 `sourceTrackId`。连续播放时，首曲仍使用 `cue`，后续 1 至 998 个同源相邻区间按顺序写入 `cueNext`。单曲省略该字段。每段起点必须等于前段终点，只有最后一段可以省略终点。
 
-定位时，解码线程关闭旧顺序流，携当前 `attemptId` 和曲内 `positionMs` 请求 `POST /playback/sessions/{sessionId}/seek`。确认新尝试的标识、目标起点和原曲目范围后，重新打开授权 HTTP 流并重建解码器。新时钟从服务端确认的曲内起点计时。连续定位合并待处理的请求，过期结果不会接入输出设备。
+客户端核对回显的全部帧区间、`processed`、`timeRestart`、音频格式及流地址。初始 `positionOriginMs` 和 `seekableRange.startMs` 均为 0，`seekableRange.endMs` 为本次会话的总时长。校验失败时释放会话并提示错误。
+
+定位时，解码线程关闭旧顺序流，携当前 `attemptId` 和相对首曲起点的 `positionMs` 请求 `POST /playback/sessions/{sessionId}/seek`。确认新尝试的标识、目标起点和各曲范围后，重新打开授权 HTTP 流并重建解码器。新时钟从服务端确认的 `positionOriginMs` 计时。连续定位合并待处理的请求，过期结果不会接入输出设备。
 
 在「曲目列表 → 专辑」点击「一键自动刮削」，会为当前来源和搜索条件下的全部未刮削专辑创建后台任务。在「全部曲目」预览重复音乐合并规则后，可以立即合并，也可以加入任务队列。顶栏「任务队列」显示刮削进度、专辑处理结果和合并组数。任务提交结果待确认时，桌面端使用原请求和幂等键重试。
 

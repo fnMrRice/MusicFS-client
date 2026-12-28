@@ -13,6 +13,9 @@ use tokio_tungstenite::tungstenite::{
     Message,
 };
 
+#[path = "cue_sequence.rs"]
+mod cue_sequence;
+
 const CUE: CueRange = CueRange {
     start_frames: 75,
     end_frames: Some(300),
@@ -172,6 +175,7 @@ fn assert_lease(lease: &StreamLease, attempt: &str, origin: u64) {
     assert_eq!(lease.attempt_id, attempt);
     assert_eq!(lease.position_origin_ms, origin);
     assert_eq!(lease.cue, Some(CUE));
+    assert!(lease.cue_next.is_empty());
     assert_eq!(lease.seek_range_ms, Some((0, 3000)));
     assert!(!lease.byte_range);
     assert_eq!(
@@ -185,6 +189,9 @@ enum Scenario {
     Seek,
     WrongSeekOrigin,
     MissingCue,
+    EmptyNext,
+    NullNext,
+    UnexpectedNext,
     WholeFile,
     WrongDuration,
 }
@@ -200,6 +207,9 @@ async fn exercise(scenario: Scenario) {
             Scenario::MissingCue => {
                 initial.as_object_mut().unwrap().remove("cue");
             }
+            Scenario::EmptyNext => initial["cueNext"] = json!([]),
+            Scenario::NullNext => initial["cueNext"] = Value::Null,
+            Scenario::UnexpectedNext => initial["cueNext"] = json!([{"startFrames":300}]),
             Scenario::WrongDuration => {
                 initial["seekableRange"]["endMs"] = json!(60_000);
             }
@@ -211,6 +221,7 @@ async fn exercise(scenario: Scenario) {
         let create = command(&listener, "POST", "/playback/sessions", 201, Some(initial)).await;
         let body = &create["body"];
         assert_eq!(body["cue"], json!({"startFrames":75,"endFrames":300}));
+        assert!(body.get("cueNext").is_none());
         assert_eq!(body["sourceTrackId"], "src");
         assert!(body.get("trackId").is_none());
         assert_eq!(body["capabilities"]["nativeHttp"], true);
@@ -245,7 +256,7 @@ async fn exercise(scenario: Scenario) {
     let client = async {
         let session = ServerSession::login(&endpoint, "fixture").await.unwrap();
         let result = session
-            .create_playback("", "src", None, Some(CUE), &["audio/wav"])
+            .create_playback("", "src", None, Some(CUE), &[], &["audio/wav"])
             .await;
         if matches!(scenario, Scenario::Seek | Scenario::WrongSeekOrigin) {
             let mut lease = result.unwrap();
@@ -286,6 +297,13 @@ async fn cue_rejects_a_seek_response_that_uses_absolute_file_time() {
 #[tokio::test]
 async fn missing_cue_is_rejected_and_releases_the_session() {
     exercise(Scenario::MissingCue).await;
+}
+
+#[tokio::test]
+async fn a_single_cue_requires_cue_next_to_be_absent() {
+    exercise(Scenario::EmptyNext).await;
+    exercise(Scenario::NullNext).await;
+    exercise(Scenario::UnexpectedNext).await;
 }
 
 #[tokio::test]

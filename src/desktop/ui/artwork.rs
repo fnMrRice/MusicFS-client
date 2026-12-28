@@ -1,6 +1,6 @@
 use super::Services;
 use crate::{
-    player_ui::cover::{read_thumbnail, read_work_thumbnail},
+    player_ui::cover::{decode_thumbnail, read_thumbnail, read_work_thumbnail},
     task::Task,
 };
 use eframe::egui::{self, ColorImage, TextureHandle};
@@ -159,6 +159,51 @@ impl Artwork {
             "music",
             egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(22.)),
             egui::Color32::from_rgb(151, 165, 183),
+        );
+    }
+
+    // 评论和输入区共用受限的纹理缓存，离开可见区域的头像无需请求。
+    pub fn avatar(
+        &mut self,
+        ui: &egui::Ui,
+        rect: egui::Rect,
+        svc: Services<'_>,
+        path: Option<&str>,
+    ) {
+        if !ui.is_rect_visible(rect) {
+            return;
+        }
+        let radius = rect.width() / 2.;
+        if let Some(path) = path {
+            let key = format!("avatar:{path}");
+            self.touch(&key, || {
+                let server = svc.server.clone();
+                let path = path.to_owned();
+                Task::spawn(svc.runtime, ui.ctx(), async move {
+                    decode_thumbnail(server.comment_avatar(&path).await?, 96).await
+                })
+            });
+            if let Some((_, Some(texture))) = self.items.get(&key) {
+                let size = texture.size_vec2();
+                let uv = egui::Rect::from_center_size(
+                    egui::pos2(0.5, 0.5),
+                    egui::Vec2::splat(size.min_elem()) / size,
+                );
+                egui::Image::new(texture)
+                    .uv(uv)
+                    .corner_radius(radius as u8)
+                    .paint_at(ui, rect);
+                return;
+            }
+        }
+        let dark = ui.visuals().dark_mode;
+        ui.painter()
+            .circle_filled(rect.center(), radius, super::style::hovered(dark));
+        crate::icons::paint(
+            ui,
+            "user",
+            rect.shrink(radius * 0.45),
+            super::style::muted(dark),
         );
     }
 }

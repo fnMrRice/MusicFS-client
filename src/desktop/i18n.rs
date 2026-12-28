@@ -73,6 +73,7 @@ fn messages() -> &'static Catalog {
         data.extend(shell);
         for source in [
             include_str!("login_translations.json"),
+            include_str!("comment_translations.json"),
             include_str!("work_translations.json"),
             include_str!("cd_album_translations.json"),
             include_str!("search_translations.json"),

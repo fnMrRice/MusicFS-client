@@ -249,6 +249,20 @@ impl PlayerUi {
         {
             self.windows.open_lyrics(ui.ctx());
         }
+        let active = self.comments.open;
+        if ui
+            .add_enabled_ui(active || self.current_source_id().is_some(), |ui| {
+                icons::selectable_button(ui, "comments", tr("歌曲评论"), 36., 21., active)
+            })
+            .inner
+            .clicked()
+        {
+            if active {
+                self.comments = Default::default();
+            } else {
+                self.comments.open = true;
+            }
+        }
         icons::selectable_button(
             ui,
             "queue",

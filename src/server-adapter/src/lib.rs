@@ -3,6 +3,8 @@ mod catalog;
 pub use catalog::category_info;
 pub mod cd_album;
 mod cd_scraping;
+/// 按来源实例和平台曲目编号读取或发布歌曲评论。
+pub mod comments;
 mod control;
 mod covers;
 pub mod folders;

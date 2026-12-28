@@ -72,6 +72,35 @@ fn atlas(ui: &Ui) -> TextureHandle {
 }
 
 pub fn paint(ui: &Ui, name: &str, rect: Rect, tint: Color32) {
+    if name == "comments" {
+        let p = |x: f32, y: f32| rect.min + egui::vec2(x, y) * (rect.width() / 24.);
+        let stroke = egui::Stroke::new((rect.width() / 12.).max(1.), tint);
+        ui.painter().add(egui::Shape::closed_line(
+            vec![
+                p(5., 3.),
+                p(19., 3.),
+                p(21., 4.),
+                p(22., 6.),
+                p(22., 15.),
+                p(21., 17.),
+                p(19., 18.),
+                p(12., 18.),
+                p(6., 22.),
+                p(6., 18.),
+                p(5., 18.),
+                p(3., 17.),
+                p(2., 15.),
+                p(2., 6.),
+                p(3., 4.),
+            ],
+            stroke,
+        ));
+        for x in [7., 12., 17.] {
+            ui.painter()
+                .circle_filled(p(x, 10.5), rect.width() / 17., tint);
+        }
+        return;
+    }
     if name == "queue-add" {
         let point = |x: f32, y: f32| rect.min + egui::vec2(x, y) * (rect.width() / 24.);
         let stroke = egui::Stroke::new((rect.width() / 12.).max(1.), tint);

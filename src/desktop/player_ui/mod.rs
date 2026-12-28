@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 mod bar;
+mod comments;
 mod controls;
 pub(crate) mod cover;
 mod lyrics;
@@ -43,6 +44,7 @@ pub struct PlayerUi {
     seek_draft: Option<u64>,
     time_display: controls::TimeDisplay,
     queue: queue_window::QueueView,
+    comments: comments::Panel,
     cover: Cover,
     windows: Windows,
 }
@@ -146,6 +148,14 @@ impl PlayerUi {
                 queue_button
             });
         artwork.poll(ctx);
+        if self.comments.open {
+            let source = self.current_source_id().map(str::to_owned);
+            let title = self
+                .current_track()
+                .map(|track| track.title.clone())
+                .unwrap_or_default();
+            self.comments.show(ctx, svc, artwork, source, &title);
+        }
         let mut paint =
             |ui: &egui::Ui, rect, track: &Track| artwork.paint(ui, rect, svc, track.cover());
         let mut favorites =

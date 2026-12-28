@@ -72,7 +72,7 @@ pub(crate) async fn read_work_thumbnail(
     decode_thumbnail(session.work_cover_bytes(&path).await?, 480).await
 }
 
-async fn decode_thumbnail(bytes: Vec<u8>, edge: u32) -> Result<ColorImage, String> {
+pub(crate) async fn decode_thumbnail(bytes: Vec<u8>, edge: u32) -> Result<ColorImage, String> {
     tokio::task::spawn_blocking(move || thumbnail(bytes, edge).map(|img| color_image(&img)))
         .await
         .map_err(|_| "Artwork decoding interrupted.")?

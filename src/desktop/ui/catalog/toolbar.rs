@@ -76,6 +76,11 @@ impl Catalog {
         let field = ui.add_sized(
             [width, 36.],
             egui::TextEdit::singleline(&mut self.list_draft)
+                .id_salt((
+                    "list-search",
+                    self.tabs,
+                    self.category.as_ref().map(|(id, _)| id),
+                ))
                 .hint_text(tr("搜索当前列表"))
                 .margin(egui::Margin::symmetric(12, 4))
                 .char_limit(256)

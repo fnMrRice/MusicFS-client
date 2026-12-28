@@ -66,6 +66,65 @@ fn search_box(tree: &TreeUpdate) -> egui::accesskit::Rect {
 }
 
 #[test]
+fn list_search_keeps_focus_when_the_loading_indicator_disappears() {
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    let mut catalog = Catalog {
+        tabs: CategoryTab::Album,
+        ..Default::default()
+    };
+    // 搜索框前的加载图标会随分类请求完成而消失，聚焦与提交可能跨越这个时刻。
+    let mut render = |loading, events| {
+        ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        if loading {
+                            ui.spinner();
+                        }
+                        catalog.list_search(ui, tr("刷新分类"), |_, _| {});
+                    });
+                });
+            },
+        )
+        .platform_output
+        .accesskit_update
+        .unwrap()
+    };
+    let input = render(true, vec![])
+        .nodes
+        .into_iter()
+        .find(|(_, node)| node.role() == Role::TextInput)
+        .unwrap()
+        .0;
+    render(
+        true,
+        vec![Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Focus,
+            target: input,
+            data: None,
+        })],
+    );
+    render(false, vec![Event::Text("demo".into())]);
+    render(
+        false,
+        vec![Event::Key {
+            key: egui::Key::Enter,
+            modifiers: egui::Modifiers::NONE,
+            pressed: true,
+            repeat: false,
+            physical_key: None,
+        }],
+    );
+    assert_eq!(catalog.list_draft, "demo");
+    assert_eq!(catalog.list_query, "demo");
+}
+
+#[test]
 fn catalog_toolbars_place_controls_and_open_each_management_dialog() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let server = rt.block_on(http_fixture::session(|_| json!({"items":[]})));

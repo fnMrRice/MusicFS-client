@@ -92,9 +92,9 @@ impl Actor {
             crate::Status::Playing | crate::Status::Loading
         );
         Arc::make_mut(&mut self.state.queue).remove(index);
-        self.order.remove(index);
-        if current == Some(index) {
-            let next = index.min(self.state.queue.len() - 1);
+        let replacement = (current == Some(index)).then(|| index.min(self.state.queue.len() - 1));
+        self.order.remove(index, replacement);
+        if let Some(next) = replacement {
             if playing {
                 self.start(next, false)?;
             } else {

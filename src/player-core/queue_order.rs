@@ -1,6 +1,6 @@
 use crate::PlayerSnapshot;
 use serde::{Deserialize, Serialize};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -26,14 +26,17 @@ impl QueueOrder {
         self.forward.clear();
         self.remaining.clear();
         if state.playback_mode == PlaybackMode::Shuffle {
-            self.remaining
-                .extend((0..state.queue.len()).filter(|i| Some(*i) != state.index));
+            // 优先播放的曲目不参与本轮抽取，避免每播一首都遍历整个候选列表。
+            let priority: HashSet<_> = self.priority.iter().copied().collect();
+            self.remaining.extend(
+                (0..state.queue.len()).filter(|i| Some(*i) != state.index && !priority.contains(i)),
+            );
         }
     }
 
     pub fn append(&mut self, count: usize, priority: bool, state: &PlayerSnapshot) {
         let at = state.queue.len();
-        if state.playback_mode == PlaybackMode::Shuffle {
+        if !priority && state.playback_mode == PlaybackMode::Shuffle {
             self.remaining.extend(at..at + count);
         }
         if priority {
@@ -53,13 +56,16 @@ impl QueueOrder {
         {
             *index = positions[*index];
         }
+        // 已退回的曲目再次插队时只按新位置播放一次。
+        self.forward.retain(|index| !next.contains(index));
+        self.remaining.retain(|index| !next.contains(index));
         self.priority.retain(|index| !next.contains(index));
         for index in next.rev() {
             self.priority.push_front(index);
         }
     }
 
-    pub fn remove(&mut self, removed: usize) {
+    pub fn remove(&mut self, removed: usize, replacement: Option<usize>) {
         let remap = |i: &mut usize| {
             if *i == removed {
                 return false;
@@ -69,9 +75,11 @@ impl QueueOrder {
             }
             true
         };
-        self.priority.retain_mut(remap);
-        self.remaining.retain_mut(remap);
-        self.forward.retain_mut(remap);
+        // 删除当前项时，接替它的曲目已成为当前项，不能再次出现在待播项里。
+        let pending = |i: &mut usize| remap(i) && Some(*i) != replacement;
+        self.priority.retain_mut(pending);
+        self.remaining.retain_mut(pending);
+        self.forward.retain_mut(pending);
         self.history.retain_mut(remap);
     }
     pub fn select(&mut self, target: usize, state: &PlayerSnapshot) {
@@ -128,7 +136,6 @@ impl QueueOrder {
         let current = state.index?;
         if let Some(index) = self.priority.pop_front() {
             if state.playback_mode == PlaybackMode::Shuffle {
-                self.remaining.retain(|&i| i != index);
                 self.remember(index, state);
             }
             return Some(index);

@@ -3,6 +3,9 @@ use crate::tests::track;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+#[path = "queue_performance.rs"]
+mod queue_performance;
+
 fn queue(ids: &[&str], start: usize, mode: PlaybackMode) -> Actor {
     let mut actor = Actor::new(Worker::new(|_| Err("Unused test loader".into())).unwrap());
     actor
@@ -91,6 +94,58 @@ fn shuffle_visits_every_queue_entry_and_retraces_history_after_an_insertion() {
         actor.presentation().has_previous,
         actor.snapshot().can_previous
     );
+}
+
+#[test]
+fn removing_current_consumes_its_replacement_once() {
+    for mode in [PlaybackMode::Sequence, PlaybackMode::Shuffle] {
+        for playing in [false, true] {
+            let mut actor = queue(&["a", "b", "c"], 0, mode);
+            actor.enqueue(vec![track("b")], true).unwrap();
+            if !playing {
+                actor.command(PlayerCommand::Stop).unwrap();
+            }
+            actor.command(PlayerCommand::Remove { index: 0 }).unwrap();
+            assert_eq!(actor.state.index, Some(0));
+            assert_eq!(actor.state.queue[0].id, "b");
+            actor.command(PlayerCommand::Next).unwrap();
+            assert_eq!(actor.state.index, Some(1));
+        }
+    }
+}
+
+#[test]
+fn shuffle_does_not_replay_a_priority_track_from_forward_history() {
+    let mut actor = queue(&["a", "b", "c"], 0, PlaybackMode::Shuffle);
+    actor.advance(true).unwrap();
+    let next = actor.state.queue[actor.state.index.unwrap()].clone();
+    actor.command(PlayerCommand::Previous).unwrap();
+    actor.enqueue(vec![next], true).unwrap();
+    actor.advance(true).unwrap();
+    assert_eq!(actor.state.index, Some(1));
+    actor.advance(true).unwrap();
+    assert_eq!(actor.state.index, Some(2));
+}
+
+#[test]
+fn restoring_shuffle_keeps_the_first_track_available() {
+    for seed in 0..8 {
+        fastrand::seed(seed);
+        let mut actor = queue(&["temporary"], 0, PlaybackMode::Shuffle);
+        actor.command(PlayerCommand::Clear).unwrap();
+        actor
+            .apply(Operation::Restore(
+                vec![track("a"), track("b"), track("c")],
+                Some(1),
+                Box::new(|_, _| {}),
+            ))
+            .unwrap();
+        let mut visited = HashSet::from([1]);
+        for _ in 0..2 {
+            actor.advance(true).unwrap();
+            assert!(visited.insert(actor.state.index.unwrap()));
+        }
+    }
 }
 
 #[test]

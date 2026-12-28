@@ -1,6 +1,8 @@
 use musicfs_player_core::{Player, Track};
 use serde::{Deserialize, Serialize};
-use std::{fs, io::ErrorKind, path::Path};
+use std::fs;
+use std::io::{BufWriter, ErrorKind, Write};
+use std::path::Path;
 
 #[derive(Default, Serialize, Deserialize)]
 struct SavedQueue {
@@ -40,7 +42,12 @@ pub(super) fn attach(player: &Player, instance: &str, dir: &Path) -> Result<(), 
                     }
                     fs::create_dir_all(&dir)?;
                     let mut file = tempfile::NamedTempFile::new_in(&dir)?;
-                    serde_json::to_writer(file.as_file_mut(), &Snapshot { tracks, index })?;
+                    // 合并序列化产生的零碎写入，确认缓冲区写入成功后再替换旧快照。
+                    {
+                        let mut writer = BufWriter::new(file.as_file_mut());
+                        serde_json::to_writer(&mut writer, &Snapshot { tracks, index })?;
+                        writer.flush()?;
+                    }
                     file.persist(&path)?;
                     Ok(())
                 };
@@ -56,6 +63,50 @@ pub(super) fn attach(player: &Player, instance: &str, dir: &Path) -> Result<(), 
 mod tests {
     use super::*;
     use musicfs_player_core::{OriginKind, PlaybackOrigin, Status};
+
+    #[test]
+    #[ignore = "large queue persistence benchmark, run in release mode"]
+    fn benchmark_queue_persistence() {
+        use std::time::{Duration, Instant};
+
+        let dir = tempfile::tempdir().unwrap();
+        for len in [1_000, 10_000] {
+            let tracks: Vec<Track> = (0..len)
+                .map(|i| {
+                    serde_json::from_value(serde_json::json!({
+                        "id": i.to_string(), "title": format!("Song {i}"), "artists": ["Band"]
+                    }))
+                    .unwrap()
+                })
+                .collect();
+            let mut samples = [Duration::ZERO; 5];
+            for (sample, elapsed) in samples.iter_mut().enumerate() {
+                let instance = format!("test-{len}-{sample}");
+                let player = Player::new(|_| Err("Unexpected playback".into())).unwrap();
+                attach(&player, &instance, dir.path()).unwrap();
+                let batch = tracks.clone();
+                let start = Instant::now();
+                player.enqueue_many(batch).unwrap();
+                *elapsed = start.elapsed();
+                let path = dir.path().join("queues").join(format!("{instance}.json"));
+                let saved: SavedQueue = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+                assert_eq!(saved.index, Some(0));
+                assert!(saved
+                    .tracks
+                    .iter()
+                    .map(|t| &t.id)
+                    .eq(tracks.iter().map(|t| &t.id)));
+            }
+            samples.sort_unstable();
+            println!(
+                "enqueue_and_save tracks={len} samples={} median_us={} min_us={} max_us={}",
+                samples.len(),
+                samples[samples.len() / 2].as_micros(),
+                samples[0].as_micros(),
+                samples[samples.len() - 1].as_micros()
+            );
+        }
+    }
 
     #[test]
     fn queue_and_origins_are_restored_from_disk_without_playing_or_sharing_between_servers() {

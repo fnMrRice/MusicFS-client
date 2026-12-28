@@ -141,7 +141,8 @@ impl Actor {
                 self.enqueue(tracks, false)?;
                 if let Some(i) = index.filter(|i| *i < self.state.queue.len()) {
                     self.state.index = Some(i);
-                    self.order.select(i, &self.state);
+                    // 恢复时使用保存的位置开启新一轮，入队时临时选中的第一首仍可抽取。
+                    self.order.reset_shuffle(&self.state);
                     self.state.duration_ms = self.state.queue[i].duration_ms;
                 }
                 self.observe_queue = Some(observer);

@@ -20,9 +20,7 @@ pub(super) fn menu_button<R>(
         || response.has_focus()
         || more.inner.is_some()
         || card.context_menu_opened();
-    let opacity = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("reveal"), reveal, 0.14);
+    let opacity = style::transition(ui, response.id.with("reveal"), reveal, 0.15);
     if opacity > 0. {
         let center = response.rect.center();
         let radius = MENU_SIDE / 2.;

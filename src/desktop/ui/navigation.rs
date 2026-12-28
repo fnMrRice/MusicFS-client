@@ -59,28 +59,50 @@ pub(super) fn entry(
         .widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, active, title));
     let dark = ui.visuals().dark_mode;
     let motion = style::interaction(ui, &response);
-    let selected = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("selected"), active, 0.14);
+    let parent = matches!(symbol, "▸" | "▾");
+    let selected = style::transition(ui, response.id.with("selected"), active, 0.15);
+    let solid = style::transition(
+        ui,
+        response.id.with("solid"),
+        active && !nested && symbol != "▾",
+        0.15,
+    );
     let accent = style::accent_fill(ui);
     let base = style::sidebar(dark);
-    let color = style::text(dark).lerp_to_gamma(style::highlight(dark), selected);
-    let fill = motion.color(
-        base.lerp_to_gamma(accent, 0.17 * selected),
-        style::hovered(dark).lerp_to_gamma(accent, 0.20 * selected),
-        base.lerp_to_gamma(accent, 0.25),
-    );
+    let plain = if nested {
+        style::muted(dark)
+    } else {
+        style::text(dark)
+    };
+    let color = motion
+        .color(plain, style::text(dark), style::accent(ui))
+        .lerp_to_gamma(style::accent(ui), selected)
+        .lerp_to_gamma(style::on_accent(accent), solid);
+    let fill = motion
+        .color(base, style::hovered(dark), style::accent_soft(ui))
+        .lerp_to_gamma(style::accent_soft(ui), selected)
+        .lerp_to_gamma(accent, solid);
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, 7., fill);
-    let parent = matches!(symbol, "▸" | "▾");
-    if !parent && selected > 0. {
+    p.rect_filled(rect, 8., fill);
+    if response.has_focus() {
+        let ring = if solid > 0.5 {
+            style::on_accent(accent)
+        } else {
+            style::accent(ui)
+        };
+        p.rect_stroke(rect.shrink(2.), 6, (2., ring), egui::StrokeKind::Inside);
+    }
+    if nested && selected > 0. {
         let marker = egui::Rect::from_center_size(
             egui::pos2(rect.left() + 2., rect.center().y),
             egui::vec2(3., 18. * selected),
         );
         p.rect_filled(marker, 2., accent.gamma_multiply(selected));
     }
-    let center = egui::pos2(rect.left() + 25., rect.center().y);
+    let center = egui::pos2(
+        rect.left() + if nested { 21. } else { 26. },
+        rect.center().y,
+    );
     let icon = match symbol {
         "⌕" => "search",
         "⌂" => "home",
@@ -97,15 +119,15 @@ pub(super) fn entry(
     crate::icons::paint(
         ui,
         icon,
-        egui::Rect::from_center_size(center, Vec2::splat(20.)),
+        egui::Rect::from_center_size(center, Vec2::splat(if nested { 18. } else { 20. })),
         color,
     );
     let text_clip = egui::Rect::from_min_max(
         rect.min,
         egui::pos2(rect.right() - if parent { 26. } else { 7. }, rect.bottom()),
     );
-    p.with_clip_rect(text_clip.intersect(ui.clip_rect())).text(
-        center + egui::vec2(24., 0.),
+    let label = p.with_clip_rect(text_clip.intersect(ui.clip_rect())).text(
+        center + egui::vec2(if nested { 20. } else { 26. }, 0.),
         egui::Align2::LEFT_CENTER,
         title,
         if active && nested {
@@ -116,20 +138,20 @@ pub(super) fn entry(
         color,
     );
     if parent {
-        let end = egui::pos2(rect.right() - 15., rect.center().y);
-        let vs = if symbol == "▾" {
-            [(-3.5, -1.5), (0., 2.), (3.5, -1.5)]
-        } else {
-            [(-1.5, -3.5), (2., 0.), (-1.5, 3.5)]
-        };
-        p.add(egui::Shape::line(
-            vs.into_iter()
-                .map(|(x, y)| end + egui::vec2(x, y))
-                .collect(),
-            egui::Stroke::new(1.2_f32, color),
-        ));
+        disclosure(
+            ui,
+            &response,
+            rect.right_center() - egui::vec2(17., 0.),
+            symbol == "▾",
+            color,
+        );
     }
-    response.on_hover_text(title).clicked()
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    if label.right() > text_clip.right() {
+        response.on_hover_text(title).clicked()
+    } else {
+        response.clicked()
+    }
 }
 
 impl SignedUi {
@@ -207,7 +229,8 @@ impl SignedUi {
                         ) {
                             self.works_closed = !self.works_closed;
                         }
-                        if !self.works_closed {
+                        section(ui, "works", self.works_closed, |ui| {
+                            ui.spacing_mut().indent = if wide { 32. } else { 24. };
                             ui.indent("work-entries", |ui| {
                                 if entry(
                                     ui,
@@ -234,7 +257,7 @@ impl SignedUi {
                                     }
                                 }
                             });
-                        }
+                        });
                         if entry(
                             ui,
                             tr("歌单管理"),
@@ -256,42 +279,42 @@ impl SignedUi {
                             if group_button(ui, label, *collapsed) {
                                 *collapsed = !*collapsed;
                             }
-                            if *collapsed {
-                                continue;
-                            }
-                            if mine {
-                                for (s, symbol) in
-                                    [(Screen::Favorites, "♡"), (Screen::History, "◷")]
-                                {
-                                    if entry(ui, s.label(), symbol, self.screen == s, false) {
-                                        go = Some(s);
+                            let group = if mine { "mine" } else { "lists" };
+                            section(ui, group, *collapsed, |ui| {
+                                if mine {
+                                    for (s, symbol) in
+                                        [(Screen::Favorites, "♡"), (Screen::History, "◷")]
+                                    {
+                                        if entry(ui, s.label(), symbol, self.screen == s, false) {
+                                            go = Some(s);
+                                        }
+                                    }
+                                } else {
+                                    for list in &self.lists.items {
+                                        let selected =
+                                            matches!(&self.screen,Screen::Playlist(id) if *id==list.id);
+                                        if entry(ui, &list.name, "▤", selected, true) {
+                                            go = Some(Screen::Playlist(list.id.clone()));
+                                        }
+                                    }
+                                    if let Some(error) = &self.lists.error {
+                                        more = style::button(ui, tr("重试读取歌单"))
+                                            .on_hover_text(error)
+                                            .clicked();
+                                    } else if self.lists.can_load_more() {
+                                        more = super::page_end_visible(ui);
+                                    }
+                                    let empty = self.playlists.sidebar(ui, svc, &self.screen, &mut go);
+                                    if empty
+                                        && self.lists.items.is_empty()
+                                        && self.lists.next.is_none()
+                                        && !self.lists.busy()
+                                        && self.lists.error.is_none()
+                                    {
+                                        ui.weak(tr("歌单列表为空"));
                                     }
                                 }
-                            } else {
-                                for list in &self.lists.items {
-                                    let selected =
-                                        matches!(&self.screen,Screen::Playlist(id) if *id==list.id);
-                                    if entry(ui, &list.name, "▤", selected, true) {
-                                        go = Some(Screen::Playlist(list.id.clone()));
-                                    }
-                                }
-                                if let Some(error) = &self.lists.error {
-                                    more = style::button(ui, tr("重试读取歌单"))
-                                        .on_hover_text(error)
-                                        .clicked();
-                                } else if self.lists.can_load_more() {
-                                    more = super::page_end_visible(ui);
-                                }
-                                let empty = self.playlists.sidebar(ui, svc, &self.screen, &mut go);
-                                if empty
-                                    && self.lists.items.is_empty()
-                                    && self.lists.next.is_none()
-                                    && !self.lists.busy()
-                                    && self.lists.error.is_none()
-                                {
-                                    ui.weak(tr("歌单列表为空"));
-                                }
-                            }
+                            });
                         }
                     });
                 if let Some(screen) = go {
@@ -305,29 +328,43 @@ impl SignedUi {
 }
 
 #[cfg(test)]
-#[test]
-fn selection_marker_belongs_to_the_destination() {
-    let ctx = egui::Context::default();
-    style::apply(&ctx, "dark", "miku");
-    for (symbol, nested, expected) in [("▾", false, false), ("▸", false, false), ("♫", true, true)]
-    {
-        let output = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                entry(ui, "Library", symbol, true, nested);
-            });
-        });
-        let marker = output.shapes.iter().any(|s| {
-            matches!(&s.shape,
-                egui::Shape::Rect(r) if r.rect.width() == 3. && r.rect.height() == 18.
-            )
-        });
-        assert_eq!(marker, expected, "Unexpected selection marker for {symbol}");
-    }
+#[path = "../../../tests/native/navigation_motion.rs"]
+mod tests;
+
+fn section(ui: &mut egui::Ui, key: &str, collapsed: bool, body: impl FnOnce(&mut egui::Ui)) {
+    let id = ui.make_persistent_id(("sidebar-section", key));
+    let mut state =
+        egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, !collapsed);
+    state.set_open(!collapsed);
+    state.show_body_unindented(ui, |ui| {
+        if collapsed {
+            ui.disable();
+        }
+        body(ui);
+    });
+}
+
+fn disclosure(
+    ui: &egui::Ui,
+    hit: &egui::Response,
+    center: egui::Pos2,
+    open: bool,
+    ink: egui::Color32,
+) {
+    ui.ctx()
+        .accesskit_node_builder(hit.id, |node| node.set_expanded(open));
+    let amount = style::transition(ui, hit.id.with("expanded"), open, 0.15);
+    let rotate = egui::emath::Rot2::from_angle(amount * std::f32::consts::FRAC_PI_2);
+    let points = [(-2., -4.), (2., 0.), (-2., 4.)];
+    ui.painter().add(egui::Shape::line(
+        Vec::from(points.map(|(x, y)| center + rotate * egui::vec2(x, y))),
+        egui::Stroke::new(1.5_f32, ink),
+    ));
 }
 
 fn group_button(ui: &mut egui::Ui, label: &str, collapsed: bool) -> bool {
     let (r, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 29.), egui::Sense::click());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let dark = ui.visuals().dark_mode;
     let motion = style::interaction(ui, &response);
@@ -342,15 +379,7 @@ fn group_button(ui: &mut egui::Ui, label: &str, collapsed: bool) -> bool {
     );
     let ink = motion.color(style::muted(dark), style::text(dark), style::accent(ui));
     let center = egui::pos2(r.left() + 12., r.center().y);
-    let points = if collapsed {
-        [(-2., -4.), (2., 0.), (-2., 4.)]
-    } else {
-        [(-4., -2.), (0., 2.), (4., -2.)]
-    };
-    ui.painter().add(egui::Shape::line(
-        Vec::from(points.map(|(x, y)| center + egui::vec2(x, y))),
-        egui::Stroke::new(1.4_f32, ink),
-    ));
+    disclosure(ui, &response, center, !collapsed, ink);
     ui.painter().text(
         center + egui::vec2(17., 0.),
         egui::Align2::LEFT_CENTER,
@@ -358,5 +387,7 @@ fn group_button(ui: &mut egui::Ui, label: &str, collapsed: bool) -> bool {
         egui::FontId::proportional(14.),
         ink,
     );
-    response.clicked()
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
 }

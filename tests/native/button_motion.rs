@@ -174,6 +174,29 @@ fn choices_use_theme_highlights_and_return_to_regular_text_when_deselected() {
 }
 
 #[test]
+fn resuming_motion_keeps_the_latest_button_state_in_both_themes() {
+    let ctx = egui::Context::default();
+    let sample = |selected| {
+        let mut level = 0.;
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                level = style::transition(ui, egui::Id::new("motion-state"), selected, 0.15);
+            });
+        });
+        level
+    };
+    assert_eq!(sample(false), 0.);
+    super::set_reduced_motion(&ctx, true);
+    for theme in [egui::Theme::Dark, egui::Theme::Light] {
+        ctx.set_theme(theme);
+        assert_eq!(sample(false), 0.);
+        assert_eq!(sample(true), 1.);
+    }
+    super::set_reduced_motion(&ctx, false);
+    assert_eq!(sample(true), 1.);
+}
+
+#[test]
 fn disabled_primary_ignores_hover_and_click() {
     let mut scene = Scene::new("dark");
     let control = Control::Primary { enabled: false };

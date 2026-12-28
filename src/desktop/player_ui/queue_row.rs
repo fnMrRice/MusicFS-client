@@ -64,17 +64,16 @@ pub(super) fn track_row(
     let version = track
         .version_name
         .as_deref()
-        .or(track.forced_source_track_id.as_deref())
-        .or(track
-            .source_track_id
-            .as_deref()
-            .filter(|_| track.source_only))
-        .unwrap_or(tr("跟随曲目默认来源"));
-    let label = format!(
-        "{} · {} · {version}",
-        track.title,
-        track.artists.join(" / ")
-    );
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && *name != track.title);
+    let artists = track.artists.join(" / ");
+    let label = [Some(track.title.as_str()), Some(&artists), version]
+        .into_iter()
+        .flatten()
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, current, &label)
     });
@@ -92,13 +91,16 @@ pub(super) fn track_row(
         || response.has_focus()
         || focus.is_some_and(|id| previous.contains(&id))
         || ui.memory(|m| m.is_popup_open(popup) || m.is_popup_open(all_artists));
-    let fill = if current {
-        style::accent_soft(ui)
-    } else if revealed {
-        style::hovered(dark)
-    } else {
-        Color32::TRANSPARENT
-    };
+    let motion = style::interaction_with_hover(ui, &response, revealed);
+    let fill = motion.color(
+        if current {
+            style::accent_soft(ui)
+        } else {
+            Color32::TRANSPARENT
+        },
+        style::hovered(dark),
+        ui.visuals().selection.bg_fill,
+    );
     ui.painter().rect_filled(row, 6, fill);
     if response.has_focus() {
         ui.painter()
@@ -135,14 +137,19 @@ pub(super) fn track_row(
     let mut controls = Vec::new();
     let mut cmd = None;
     let left = cover.right() + 8.;
-    let title_y = row.center().y - 9.;
+    let title_y = if artists.is_empty() && version.is_none() {
+        row.center().y
+    } else {
+        row.center().y - 9.
+    };
     let mut right = row.right() - 6.;
     if revealed {
         let rect = Rect::from_min_max(
-            egui::pos2(right - 102., row.center().y - 13.),
-            egui::pos2(right, row.center().y + 13.),
+            egui::pos2(right - 118., row.center().y - 14.),
+            egui::pos2(right, row.center().y + 14.),
         );
         let mut bar = child(ui, rect, "buttons");
+        bar.spacing_mut().item_spacing.x = 2.;
         let origin_label = track
             .playback_origin
             .as_ref()
@@ -150,7 +157,7 @@ pub(super) fn track_row(
             .unwrap_or_else(|| tr("未记录来源").into());
         let origin_button = bar
             .add_enabled_ui(track.playback_origin.is_some(), |ui| {
-                icons::button(ui, "link", &origin_label, 24., 15.)
+                icons::button(ui, "link", &origin_label, 28., 16.)
             })
             .inner
             .on_disabled_hover_text(tr("未记录来源"));
@@ -174,14 +181,14 @@ pub(super) fn track_row(
                     } else {
                         "加入收藏"
                     }),
-                    24.,
-                    15.,
+                    28.,
+                    16.,
                     saved == Some(true),
                 )
             })
             .inner;
-        let add = icons::button(&mut bar, "plus", tr("加入歌单"), 24., 16.);
-        let more = icons::button(&mut bar, "more", tr("更多操作"), 24., 16.);
+        let add = icons::button(&mut bar, "plus", tr("加入歌单"), 28., 16.);
+        let more = icons::button(&mut bar, "more", tr("更多操作"), 28., 16.);
         controls.extend([origin_button.id, fav.id, add.id, more.id]);
         if fav.clicked() {
             tools.action = Some(RowAction::Favorite(track.clone()));
@@ -234,11 +241,7 @@ pub(super) fn track_row(
         } else {
             FontId::proportional(14.)
         },
-        if current {
-            style::highlight(dark)
-        } else {
-            style::text(dark)
-        },
+        if current { accent } else { style::text(dark) },
     );
     let meta_y = title_y + 19.;
     let meta = Rect::from_min_max(
@@ -312,10 +315,10 @@ pub(super) fn track_row(
             .on_hover_text(name);
         shown += 1;
     }
-    if shown > 0 {
-        credits.label(RichText::new("·").size(12.).color(muted));
-    }
-    if credits.available_width() > 1. {
+    if let Some(version) = version.filter(|_| credits.available_width() > 18.) {
+        if shown > 0 {
+            credits.label(RichText::new("·").size(12.).color(muted));
+        }
         line(
             &credits,
             version,

@@ -91,7 +91,7 @@ impl Login {
         let dark = ui.visuals().dark_mode;
         style::note(ui);
         ui.add_space(18.);
-        field::Field::Endpoint.show(ui, &mut self.endpoint, !state.busy);
+        let address = field::Field::Endpoint.show(ui, &mut self.endpoint, !state.busy);
         if state
             .error
             .as_deref()
@@ -106,6 +106,10 @@ impl Login {
             saved: self.use_saved && has_saved_token,
         }
         .show(ui, &mut self.token, !state.busy);
+        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if !state.busy && address.lost_focus() && enter {
+            password.request_focus();
+        }
         if password.changed()
             || (password.has_focus()
                 && ui.input(|i| {
@@ -139,8 +143,7 @@ impl Login {
                     self.use_saved = false;
                     state.forget();
                 }
-                if style::checkbox(ui, &mut self.stay_signed_in, tr("在此设备上保持登录")).changed()
-                {
+                if style::checkbox(ui, &mut self.stay_signed_in, tr("保持登录")).changed() {
                     self.remember_password |= self.stay_signed_in;
                     if !self.stay_signed_in {
                         state.stop_auto_login();
@@ -152,16 +155,15 @@ impl Login {
         let enabled = !state.busy
             && !self.endpoint.trim().is_empty()
             && (saved || !self.token.trim().is_empty());
-        let enter = password.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let label = tr(if state.busy {
             "正在连接…"
         } else {
-            "连接并登录"
+            "登录"
         });
         let submit = ui.vertical_centered(|ui| {
             style::primary_sized(ui, label, enabled, Vec2::new(ui.available_width(), 44.))
         });
-        if submit.inner.clicked() || (enabled && enter) {
+        if submit.inner.clicked() || (enabled && password.lost_focus() && enter) {
             let endpoint = self.endpoint.trim().to_owned();
             if saved {
                 state.connect_saved(endpoint, self.stay_signed_in, ui.ctx());

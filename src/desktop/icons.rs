@@ -72,6 +72,21 @@ fn atlas(ui: &Ui) -> TextureHandle {
 }
 
 pub fn paint(ui: &Ui, name: &str, rect: Rect, tint: Color32) {
+    if name == "queue-add" {
+        let point = |x: f32, y: f32| rect.min + egui::vec2(x, y) * (rect.width() / 24.);
+        let stroke = egui::Stroke::new((rect.width() / 12.).max(1.), tint);
+        for (x, y, right, bottom) in [
+            (3., 5., 19., 5.),
+            (3., 11., 14., 11.),
+            (3., 17., 10., 17.),
+            (18., 13., 18., 21.),
+            (14., 17., 22., 17.),
+        ] {
+            ui.painter()
+                .line_segment([point(x, y), point(right, bottom)], stroke);
+        }
+        return;
+    }
     if name == "masonry" {
         for (left, top, right, bottom) in [
             (0.05, 0.05, 0.42, 0.62),

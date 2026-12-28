@@ -20,8 +20,8 @@ pub(super) fn show(
     ui.painter().rect_filled(
         rect,
         egui::CornerRadius {
-            nw: 9,
-            ne: 9,
+            nw: 10,
+            ne: 10,
             sw: 0,
             se: 0,
         },
@@ -71,11 +71,13 @@ fn sort_heading(
     let response = ui.interact(rect, ui.id().with(("playlist-sort", name)), Sense::click());
     let text = tr(name);
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
-    let color = if descending.is_some() || response.hovered() || response.has_focus() {
+    let motion = style::interaction(ui, &response);
+    let color = if descending.is_some() {
         style::accent(ui)
     } else {
-        style::muted(dark)
+        motion.color(style::muted(dark), style::accent(ui), style::text(dark))
     };
+    super::view::focus_outline(ui, &response);
     let width = (rect.width() - inset - 14.).max(0.);
     let galley = egui::WidgetText::from(RichText::new(text).size(13.).color(color)).into_galley(
         ui,
@@ -99,13 +101,13 @@ fn sort_heading(
             .accesskit_node_builder(response.id, |n| n.set_sort_direction(direction));
         (icon, color)
     } else {
-        ("chevron", style::muted(dark).gamma_multiply(0.70))
+        ("chevron", color.gamma_multiply(0.70))
     };
     let center = pos2((x + text_width + 7.).min(rect.right() - 5.), y);
     icons::paint(
         ui,
         icon,
-        Rect::from_center_size(center, Vec2::splat(10.)),
+        Rect::from_center_size(center, Vec2::splat(10. - motion.press)),
         tint,
     );
     response

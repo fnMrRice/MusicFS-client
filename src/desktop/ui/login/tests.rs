@@ -149,7 +149,7 @@ fn staying_signed_in_requires_remembering_the_password() {
             .unwrap()
     };
     let remember = "记住令牌";
-    let stay = "在此设备上保持登录";
+    let stay = "保持登录";
     draw(vec![]);
     let mut tree = draw(vec![]);
     assert_eq!(
@@ -207,12 +207,10 @@ fn editing_the_server_address_keeps_the_remembered_token_available() {
         Some(Toggled::True)
     );
     assert_eq!(
-        control(&tree, Role::CheckBox, "在此设备上保持登录")
-            .1
-            .toggled(),
+        control(&tree, Role::CheckBox, "保持登录").1.toggled(),
         Some(Toggled::False)
     );
-    assert!(!control(&tree, Role::Button, "连接并登录").1.is_disabled());
+    assert!(!control(&tree, Role::Button, "登录").1.is_disabled());
     assert_eq!(
         field(&tree, Role::PasswordInput, "登录令牌").1.value(),
         Some("")
@@ -241,6 +239,40 @@ fn editing_the_server_address_keeps_the_remembered_token_available() {
             field(&tree, Role::PasswordInput, "登录令牌").1.value(),
             Some("")
         );
-        assert!(!control(&tree, Role::Button, "连接并登录").1.is_disabled());
+        assert!(!control(&tree, Role::Button, "登录").1.is_disabled());
     }
+}
+
+#[test]
+fn enter_in_the_address_moves_to_the_token_without_submitting() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut state = DesktopState::at_settings(runtime.handle().clone(), None);
+    let mut login = Login::new(&state.prefs);
+    let mut draw = |events| {
+        frame(&ctx, &mut login, &mut state, events)
+            .platform_output
+            .accesskit_update
+            .unwrap()
+    };
+    let tree = draw(vec![]);
+    draw(action(
+        field(&tree, Role::TextInput, "服务器地址").0,
+        Action::Focus,
+    ));
+    draw(vec![Event::Key {
+        key: egui::Key::Enter,
+        pressed: true,
+        repeat: false,
+        physical_key: None,
+        modifiers: Modifiers::NONE,
+    }]);
+    let tree = draw(vec![Event::Text("test".into())]);
+    assert_eq!(login.token, "test");
+    assert_eq!(
+        field(&tree, Role::PasswordInput, "登录令牌").1.value(),
+        Some("••••")
+    );
+    assert!(!state.busy);
 }

@@ -262,7 +262,7 @@ fn library_toolbar_fits_the_viewport_and_saves_bulk_references() {
         let line_y = (search.y0 + search.y1) / 2.;
         let visible = |r: egui::accesskit::Rect| r.x0 >= 270. && r.x1 <= f64::from(width) - 29.;
         assert!(visible(search), "Search at {search:?} outside {width}");
-        for label in ["播放全部", "加入队列", "更多", "刷新列表", "默认顺序"] {
+        for label in ["播放全部", "加入队列", "更多", "刷新列表"] {
             let node = tree
                 .nodes
                 .iter()

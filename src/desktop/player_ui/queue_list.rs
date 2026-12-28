@@ -38,14 +38,26 @@ pub(super) fn show(
     ui.spacing_mut().item_spacing.y = 1.;
     let id = ui.make_persistent_id(egui::Id::new("queue-tracks"));
     let saved = ui.data(|d| d.get_temp::<(egui::Id, f32)>(scroll_key));
+    let height = (ui.available_height() - BOTTOM_PADDING).max(0.);
     let mut area = egui::ScrollArea::vertical()
         .id_salt("queue-tracks")
-        .max_height((ui.available_height() - BOTTOM_PADDING).max(0.))
+        .max_height(height)
         .min_scrolled_height(0.)
         .auto_shrink([false, false]);
-    // 弹层和独立窗口的控件 ID 不同，切换时从同一个队列阅读位置继续。
-    if saved.is_none_or(|(last_id, _)| last_id != id) {
-        area = area.vertical_scroll_offset(saved.map_or(0., |(_, y)| y));
+    // 首次打开时定位到当前曲目，之后保留用户的阅读位置，包括在弹层和独立窗口间切换时。
+    if let Some((last_id, y)) = saved {
+        if last_id != id {
+            area = area.vertical_scroll_offset(y);
+        }
+    } else {
+        let top =
+            snapshot.index.unwrap_or_default() as f32 * (ROW_HEIGHT + ui.spacing().item_spacing.y);
+        let offset = if top + ROW_HEIGHT > height {
+            top - (height - ROW_HEIGHT) / 2.
+        } else {
+            0.
+        };
+        area = area.vertical_scroll_offset(offset);
     }
     let mut command = None;
     let area = area.show_rows(ui, ROW_HEIGHT, snapshot.queue.len(), |ui, range| {

@@ -83,7 +83,7 @@ pub struct DesktopUi {
     activity: Option<musicfs_server_adapter::activity::ActivityStream>,
     signed: Option<SignedUi>,
     theme: String,
-    accent_subscription: Option<mundy::Subscription>,
+    appearance_subscription: Option<mundy::Subscription>,
 }
 
 #[derive(Default)]
@@ -144,8 +144,8 @@ impl DesktopUi {
         system: &mut crate::system::DesktopSystem,
     ) {
         crate::i18n::apply(&state.prefs.language);
-        self.accent_subscription
-            .get_or_insert_with(|| style::watch_system_accent(ctx));
+        self.appearance_subscription
+            .get_or_insert_with(|| style::watch_appearance(ctx));
         if self.theme != state.prefs.theme
             || style::resolved_accent(ctx) != style::fill_for(ctx, &state.prefs.accent)
             || self.theme.is_empty()

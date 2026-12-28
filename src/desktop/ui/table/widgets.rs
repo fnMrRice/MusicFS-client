@@ -1,15 +1,13 @@
 use super::*;
-use crate::icons;
 use crate::ui::{credit_menu, CreditLink};
-use egui::{pos2, vec2, Align, Color32, Layout, Rect, Response, RichText, Sense, UiBuilder, Vec2};
-use musicfs_player_core::Status;
+use egui::{pos2, vec2, Align, Color32, Layout, Rect, Response, RichText, Sense, UiBuilder};
 use musicfs_server_adapter::TrackCredit;
 
 pub(super) fn favorite_button(ui: &mut egui::Ui, saved: bool, label: &str) -> Response {
-    crate::ui::favorites::favorite_button(ui, saved, label, 38.)
+    crate::ui::favorites::favorite_button(ui, saved, label, layout::BUTTON)
 }
 
-pub(super) fn contents(ui: &mut egui::Ui, rect: Rect, id: &str) -> egui::Ui {
+pub(super) fn contents(ui: &mut egui::Ui, rect: Rect, id: impl std::hash::Hash) -> egui::Ui {
     let mut child = ui.new_child(
         UiBuilder::new()
             .id_salt(id)
@@ -56,10 +54,17 @@ pub(super) fn label(
     if rect.width() <= 0. {
         return;
     }
-    let rect = rect.shrink2(vec2(8., 0.));
+    // 截断文本由 Label 自带的提示展示，短字段无需重复弹出。
+    let rect = rect.shrink2(vec2(
+        if id == "duration" && rect.width() < 57. {
+            3.
+        } else {
+            8.
+        },
+        0.,
+    ));
     contents(ui, rect, id)
-        .add(egui::Label::new(RichText::new(text).size(size).color(color)).truncate())
-        .on_hover_text(text);
+        .add(egui::Label::new(RichText::new(text).size(size).color(color)).truncate());
 }
 
 pub(super) fn select_all(ui: &mut egui::Ui, rect: Rect, data: &mut Catalog) {
@@ -170,7 +175,7 @@ pub(super) fn credit(
                 child.label(" / ");
             }
             let text = RichText::new(&c.name).size(13.);
-            let response = style::link(&mut child, text.underline()).on_hover_text(&c.name);
+            let response = style::link(&mut child, text.underline());
             secondary |= response.secondary_clicked();
             if response.clicked() {
                 chosen = Some(credit_menu::link(tab, &c.id, &c.name, false));
@@ -234,61 +239,6 @@ pub(super) fn credit_info_item(
     None
 }
 
-pub(super) fn playback_indicator(ui: &mut egui::Ui, r: Rect, status: Status, number: usize) {
-    let title = match status {
-        Status::Playing => tr("正在播放"),
-        Status::Paused => tr("已暂停"),
-        Status::Loading => tr("正在加载…"),
-        _ => "",
-    };
-    if title.is_empty() {
-        label(
-            ui,
-            r,
-            "row-number",
-            &number.to_string(),
-            style::muted(ui.visuals().dark_mode),
-            12.,
-        );
-        return;
-    }
-    let center = r.center();
-    let response = ui.interact(r, ui.id().with("playback-indicator"), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, true, title));
-    response.on_hover_text(title);
-    if status == Status::Paused {
-        icons::paint(
-            ui,
-            "pause",
-            Rect::from_center_size(center, Vec2::splat(14.)),
-            style::accent(ui),
-        );
-        return;
-    }
-    let t = ui.input(|i| i.time) as f32;
-    for (i, f) in [4.1, 5.4, 6.7].into_iter().enumerate() {
-        let phase = (t * f + i as f32 * 1.8).sin();
-        let h = if status == Status::Playing {
-            7.5 + 4.5 * phase
-        } else {
-            3.
-        };
-        let x = center.x - 7. + i as f32 * 5.;
-        let y = if status == Status::Playing {
-            center.y + 6. - h
-        } else {
-            center.y - 1.5 + phase * 2.
-        };
-        ui.painter().rect_filled(
-            Rect::from_min_size(pos2(x, y), vec2(3., h)),
-            1,
-            style::accent(ui),
-        );
-    }
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(80));
-}
-
 pub(super) enum TitleControl {
     Play { enabled: bool, current: bool },
     Versions { open: bool },
@@ -302,22 +252,11 @@ pub(super) fn title_control(
     accessible: &str,
 ) -> Response {
     let dark = ui.visuals().dark_mode;
-    let (icon, enabled, selected, size, base) = match control {
+    let (id, enabled, selected, size, base) = match control {
         TitleControl::Play { enabled, current } => {
             ("play", enabled, current, 14., style::text(dark))
         }
-        TitleControl::Versions { open } => (
-            if open { "chevron-up" } else { "chevron" },
-            true,
-            open,
-            12.,
-            style::muted(dark),
-        ),
-    };
-    let id = if matches!(control, TitleControl::Play { .. }) {
-        "play"
-    } else {
-        "versions"
+        TitleControl::Versions { open } => ("versions", true, open, 12., style::muted(dark)),
     };
     let mut child = contents(ui, rect, id);
     if !enabled {
@@ -326,31 +265,31 @@ pub(super) fn title_control(
     let hit = child.interact(rect, child.id().with("button"), Sense::click());
     hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, accessible));
     let motion = style::interaction(&child, &hit);
+    let mark = style::transition(ui, hit.id.with("selected"), selected, 0.15);
     let color = if !enabled {
         style::muted(dark)
-    } else if selected {
-        child.painter().rect_filled(
-            rect,
-            4.,
-            motion.color(
-                Color32::TRANSPARENT,
-                style::hovered(dark),
-                style::accent_soft(ui),
-            ),
-        );
-        style::highlight(dark)
     } else {
-        motion.color(base, style::accent(ui), style::text(dark))
+        motion.color(
+            base.lerp_to_gamma(style::highlight(dark), mark),
+            style::accent(ui),
+            style::text(dark),
+        )
     };
-    let center = pos2(rect.left() + 7., rect.center().y);
-    icons::paint(
-        ui,
-        icon,
-        Rect::from_center_size(center, Vec2::splat(14. - motion.press)),
-        color,
-    );
-    let mut text_rect = rect;
-    text_rect.min.x += 19.;
+    let mut text_rect = rect.shrink2(vec2(2., 0.));
+    if let TitleControl::Versions { open } = control {
+        ui.ctx()
+            .accesskit_node_builder(hit.id, |node| node.set_expanded(open));
+        let center = pos2(rect.left() + 8., rect.center().y);
+        let rotate = egui::emath::Rot2::from_angle(mark * std::f32::consts::PI);
+        let points =
+            [vec2(-4., -2.), vec2(0., 2.), vec2(4., -2.)].map(|point| center + rotate * point);
+        child.painter().add(egui::Shape::line(
+            points.to_vec(),
+            egui::Stroke::new(1.5_f32, color),
+        ));
+        text_rect.min.x += 16.;
+    }
+    view::focus_outline(&child, &hit);
     contents(&mut child, text_rect, "title-text").add(
         egui::Label::new(RichText::new(text).size(size).color(color))
             .truncate()

@@ -95,18 +95,14 @@ impl Settings {
         busy: bool,
         action: &mut Option<HostAction>,
     ) {
-        ui.horizontal_wrapped(|ui| {
-            for (i, label) in SECTIONS.iter().enumerate() {
-                style::selectable_value(ui, &mut self.tab, i, tr(label));
-            }
-        });
-        ui.separator();
+        let labels = std::array::from_fn::<_, { SECTIONS.len() }, _>(|i| (i, tr(SECTIONS[i])));
+        if let Some(index) = style::tabs(ui, "settings-tabs", self.tab, &labels) {
+            self.tab = index;
+        }
         egui::ScrollArea::vertical()
             .id_salt(("settings", self.tab))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.heading(tr(SECTIONS[self.tab]));
-                ui.add_space(10.);
                 let info = &svc.server.info;
                 match self.tab {
                     0 => self.sources.show(ui, svc),

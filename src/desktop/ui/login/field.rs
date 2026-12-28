@@ -20,7 +20,7 @@ impl Field {
                 if saved {
                     "••••••••"
                 } else {
-                    tr("输入登录令牌")
+                    ""
                 },
             ),
         };
@@ -57,7 +57,13 @@ impl Field {
             // egui 0.31 的 TextEdit 响应矩形不含内边距，图标绘于左侧留白。
             let outer = response.rect + margin;
             let center = pos2(outer.left() + 21., outer.center().y);
-            let ink = if response.has_focus() { accent } else { muted };
+            let focus = style::transition(
+                ui,
+                response.id.with("field-focus"),
+                response.has_focus(),
+                0.15,
+            );
+            let ink = muted.lerp_to_gamma(accent, focus);
             match self {
                 Self::Endpoint => icons::paint(
                     ui,

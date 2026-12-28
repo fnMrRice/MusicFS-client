@@ -1,6 +1,8 @@
-use super::{lyrics::time, BarChange, PlayerUi};
+use super::{controls::TimeDisplay, sliders, BarChange, PlayerUi};
 use crate::{i18n::tr, icons, ui::style};
-use eframe::egui::{self, Align, Color32, Layout, Rect, RichText, Ui, UiBuilder};
+#[cfg(test)]
+use eframe::egui::Color32;
+use eframe::egui::{self, Align, Layout, Rect, RichText, Ui, UiBuilder};
 use musicfs_player_core::{PlaybackFormat, Player, PlayerCommand, Status, Track};
 
 #[cfg(test)]
@@ -71,7 +73,13 @@ impl PlayerUi {
         };
         let middle = row
             .with_min_x(row.center().x - 26. - 2. * (36. + gap))
-            .with_max_x(row.center().x + 26. + 36. + gap + if narrow { 0. } else { 93. + gap });
+            .with_max_x(
+                row.center().x
+                    + 26.
+                    + 36.
+                    + gap
+                    + if narrow { 0. } else { TimeDisplay::WIDTH + gap },
+            );
         let mut info = ui.new_child(
             UiBuilder::new()
                 .max_rect(row.with_max_x(middle.left() - 8.))
@@ -99,100 +107,6 @@ impl PlayerUi {
         self.extras(&mut extras, volume, last_volume, change, compact, narrow)
     }
 
-    fn timeline(&mut self, ui: &mut Ui, bar: Rect) -> Option<u64> {
-        let hit = bar.with_max_y(bar.top() + 13.);
-        let mut region = ui.new_child(
-            UiBuilder::new()
-                .max_rect(hit)
-                .layout(Layout::left_to_right(Align::Center)),
-        );
-        // 保留原生滑块的键盘和辅助功能；轨道与指示器由下方按网页样式绘制。
-        region.set_clip_rect(hit.intersect(ui.clip_rect()));
-        region.set_opacity(0.);
-        region.spacing_mut().slider_width = hit.width();
-        region.spacing_mut().interact_size.y = hit.height();
-        let range = self
-            .snapshot
-            .seek_range_ms
-            .filter(|(start, end)| self.snapshot.seekable && end > start);
-        let (start, end) = range.unwrap_or((0, self.snapshot.duration_ms.unwrap_or(0)));
-        let mut target = self
-            .seek_draft
-            .unwrap_or(self.snapshot.position_ms)
-            .clamp(start, end);
-        let response = region
-            .add_enabled(
-                range.is_some(),
-                egui::Slider::new(&mut target, start..=end.max(start.saturating_add(1)))
-                    .clamping(egui::SliderClamping::Edits)
-                    .step_by(100.)
-                    .show_value(false),
-            )
-            .on_hover_text(tr("曲目进度"));
-        response.widget_info(|| {
-            egui::WidgetInfo::slider(range.is_some(), target as f64, tr("曲目进度"))
-        });
-        if response.changed() {
-            self.seek_draft = Some(target);
-        }
-        let committed = response.drag_stopped() || (response.changed() && !response.dragged());
-        let painter = ui.painter();
-        let dark = ui.visuals().dark_mode;
-        painter.rect_filled(hit, 0., style::sidebar(dark));
-        let active =
-            range.is_some() && (response.hovered() || response.has_focus() || response.dragged());
-        let y = hit.center().y;
-        let thumb_radius = 6.;
-        let fraction = if end > start {
-            (target - start) as f32 / (end - start) as f32
-        } else {
-            0.
-        };
-        let x = egui::lerp(
-            (hit.left() + thumb_radius)..=(hit.right() - thumb_radius),
-            fraction,
-        );
-        let height: f32 = if active { 5. } else { 2. };
-        painter.hline(
-            hit.x_range(),
-            y,
-            egui::Stroke::new(
-                height,
-                if dark {
-                    Color32::WHITE
-                } else {
-                    Color32::from_rgb(198, 204, 210)
-                },
-            ),
-        );
-        if range.is_some() {
-            painter.hline(
-                hit.left()..=x,
-                y,
-                egui::Stroke::new(height, style::accent(ui)),
-            );
-        }
-        let ink = if range.is_some() {
-            style::accent(ui)
-        } else {
-            style::muted(dark)
-        };
-        if active {
-            painter.circle_filled(egui::pos2(x, y), thumb_radius, ink);
-        } else {
-            painter.rect_filled(
-                Rect::from_center_size(egui::pos2(x, y), egui::vec2(2., 6.)),
-                0.,
-                ink,
-            );
-        }
-        if committed {
-            self.seek_draft.take()
-        } else {
-            None
-        }
-    }
-
     fn track_info(&self, ui: &mut Ui, narrow: bool, favorite: impl FnOnce(&mut Ui, &Track)) {
         ui.spacing_mut().item_spacing.x = 13.;
         let side = if narrow { 44. } else { 56. };
@@ -202,33 +116,30 @@ impl PlayerUi {
                 .corner_radius(6)
                 .paint_at(ui, art);
         } else {
-            ui.painter()
-                .rect_filled(art, 6, Color32::from_rgb(35, 46, 56));
+            let dark = ui.visuals().dark_mode;
+            ui.painter().rect_filled(art, 6, style::hovered(dark));
             icons::paint(
                 ui,
                 "music",
                 Rect::from_center_size(art.center(), egui::Vec2::splat(22.)),
-                Color32::from_rgb(151, 165, 183),
+                style::muted(dark),
             );
         }
         let track = self.current_track();
-        let artist = track
-            .map(|t| {
-                if t.artists.is_empty() {
-                    tr("未知歌手").into()
-                } else {
-                    t.artists.join(" / ")
-                }
-            })
-            .unwrap_or_else(|| tr("暂无作者").into());
+        let artist = track.map(|t| t.artists.join(" / ")).unwrap_or_default();
         let label = track
             .map(|t| t.title.as_str())
             .unwrap_or_else(|| tr("暂无音频"));
-        let output = format_label(
-            self.snapshot.active_format.as_ref(),
-            self.snapshot.output.output_channels,
-        );
-        let height = 56.;
+        let output = self
+            .snapshot
+            .active_format
+            .as_ref()
+            .filter(|_| track.is_some())
+            .map(|format| format_label(Some(format), self.snapshot.output.output_channels))
+            .unwrap_or_default();
+        let height = 24.
+            + if artist.is_empty() { 0. } else { 17. }
+            + if output.is_empty() { 0. } else { 15. };
         let max = ui.available_rect_before_wrap();
         let bounds = Rect::from_center_size(max.center(), egui::vec2(max.width().max(0.), height));
         let mut text = ui.new_child(
@@ -254,11 +165,12 @@ impl PlayerUi {
                 ui.add(egui::Label::new(title).truncate());
             }
         });
-        for line in [
-            RichText::new(artist).size(12.).weak(),
-            RichText::new(output).size(10.).weak(),
-        ] {
-            text.add(egui::Label::new(line).truncate());
+        for (line, size) in [(artist, 12.), (output, 10.)] {
+            if line.is_empty() {
+                continue;
+            }
+            text.add(egui::Label::new(RichText::new(&line).size(size).weak()).truncate())
+                .on_hover_text(line);
         }
     }
 
@@ -284,21 +196,11 @@ impl PlayerUi {
         if next.clicked() {
             self.run(player, PlayerCommand::Next);
         }
-        if !narrow {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!(
-                        "{} / {}",
-                        time(self.seek_draft.unwrap_or(self.snapshot.position_ms)),
-                        self.snapshot
-                            .duration_ms
-                            .map(time)
-                            .unwrap_or_else(|| "—".into())
-                    ))
-                    .size(11.)
-                    .weak(),
-                )
-                .truncate(),
+        if !narrow && index.is_some() {
+            self.time_display.show(
+                ui,
+                self.seek_draft.unwrap_or(self.snapshot.position_ms),
+                self.snapshot.duration_ms,
             );
         }
     }
@@ -319,33 +221,7 @@ impl PlayerUi {
         } else {
             76.
         };
-        ui.spacing_mut().slider_width = slider_width;
-        ui.spacing_mut().interact_size.y = 18.;
-        let slider = ui
-            .scope(|ui| {
-                ui.set_opacity(0.);
-                ui.add(egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false))
-            })
-            .inner;
-        slider.widget_info(|| egui::WidgetInfo::slider(true, volume as f64, tr("音量")));
-        let bounds = slider.rect.shrink2(egui::vec2(6., 0.));
-        let x = egui::lerp(bounds.x_range(), volume);
-        let y = bounds.center().y;
-        let rail = style::muted(ui.visuals().dark_mode).gamma_multiply(0.65);
-        let tint = style::accent(ui);
-        ui.painter()
-            .hline(bounds.x_range(), y, egui::Stroke::new(3.0_f32, rail));
-        ui.painter()
-            .hline(bounds.left()..=x, y, egui::Stroke::new(3.0_f32, tint));
-        ui.painter().circle_filled(
-            egui::pos2(x, y),
-            if slider.has_focus() { 7. } else { 5.5 },
-            tint,
-        );
-        if slider
-            .on_hover_text(format!("{} {:.0}%", tr("音量"), volume * 100.))
-            .changed()
-        {
+        if sliders::volume(ui, &mut volume, slider_width) {
             *change = Some(BarChange::Volume(volume));
         }
         let muted = volume == 0.;

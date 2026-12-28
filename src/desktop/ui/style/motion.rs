@@ -3,6 +3,32 @@ use eframe::egui::{
     self, Button, Checkbox, Color32, Id, Response, RichText, Sense, Stroke, Ui, Vec2, WidgetText,
 };
 
+pub(super) fn set_reduced_motion(ctx: &egui::Context, reduced: bool) {
+    if (ctx.style().animation_time <= 0.) != reduced {
+        ctx.clear_animations();
+    }
+    // 同时更新两套样式，切换明暗主题时保留系统的动态效果偏好。
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        ctx.style_mut_of(theme, |s| {
+            s.animation_time = if reduced { 0. } else { 0.15 };
+            s.scroll_animation = if reduced {
+                egui::style::ScrollAnimation::none()
+            } else {
+                Default::default()
+            };
+        });
+    }
+}
+
+pub fn transition(ui: &Ui, id: Id, active: bool, seconds: f32) -> f32 {
+    if ui.style().animation_time <= 0. {
+        return if active { 1. } else { 0. };
+    }
+    // 对称曲线保证鼠标在途中移开或再次移入时没有颜色跳变。
+    ui.ctx()
+        .animate_bool_with_time_and_easing(id, active, seconds, |t| t * t * (3. - 2. * t))
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Interaction {
     pub hover: f32,
@@ -40,8 +66,8 @@ fn animate(
     if response.is_some_and(|r| r.clicked()) {
         ctx.request_repaint();
     }
-    let hover = ctx.animate_bool_with_time(id.with("hover"), over, 0.14);
-    let press = ctx.animate_bool_with_time(id.with("press"), down, if down { 0.065 } else { 0.12 });
+    let hover = transition(ui, id.with("hover"), over, 0.15);
+    let press = transition(ui, id.with("press"), down, if down { 0.065 } else { 0.12 });
     if enabled && ui.is_enabled() {
         Interaction { hover, press }
     } else {
@@ -209,9 +235,7 @@ pub fn selectable(ui: &mut Ui, selected: bool, label: impl Into<WidgetText>) -> 
     if ui.is_rect_visible(rect) {
         let dark = ui.visuals().dark_mode;
         let motion = interaction(ui, &response);
-        let selection =
-            ui.ctx()
-                .animate_bool_with_time(response.id.with("selected"), selected, 0.14);
+        let selection = transition(ui, response.id.with("selected"), selected, 0.15);
         let tint = ui.visuals().selection.bg_fill;
         let base = Color32::TRANSPARENT.lerp_to_gamma(tint, selection);
         let over =

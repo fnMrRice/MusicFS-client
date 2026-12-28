@@ -91,7 +91,7 @@ pub(crate) fn online_tracks(
                 name_rect =
                     name_rect.translate(egui::vec2(0., rect.center().y - name_rect.center().y));
             } else {
-                subtitle_rect.min.x += 11.;
+                subtitle_rect.min.x -= 6.;
                 label(ui, subtitle_rect, "subtitle", subtitle, muted, 11.);
             }
             let button = title_control(
@@ -104,7 +104,7 @@ pub(crate) fn online_tracks(
                 name,
                 &tr("播放 {0}").replace("{0}", name),
             );
-            if playable && (button.clicked() || row.double_clicked()) {
+            if playable && (button.clicked() || view::activated(&row)) {
                 action = Some(OnlineRowAction::Play(index));
             }
             let mut bar = contents(ui, buttons, "actions");

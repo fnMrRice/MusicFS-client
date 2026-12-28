@@ -1,6 +1,6 @@
 use super::{layout::Columns, widgets::*, *};
 use crate::icons;
-use egui::{vec2, Rect};
+use egui::Rect;
 use musicfs_player_core::Status;
 
 #[derive(Clone, Copy)]
@@ -43,14 +43,21 @@ pub(super) fn show(
                         .any(|s| Some(s.source_track_id.as_str()) == active)
                 })));
     let dark = ui.visuals().dark_mode;
+    let ink = if playable {
+        ui.visuals().text_color()
+    } else {
+        style::muted(dark)
+    };
     let selected = data.matching.selected(t);
+    // 展开版本、重新排序后，虚拟滚动的同一个位置可能换成另一首曲目。
+    let ui = &mut ui.new_child(egui::UiBuilder::new().id_salt(key(t)).max_rect(rect));
     let row = view::row_background(ui, rect, current || selected);
     let [check, num, title, artist, album, provider, format, duration, buttons] = c.cells(rect);
     let mut check_ui = contents(ui, check_rect(check), "check");
     style::checkbox_style(&mut check_ui);
     data.matching.row(&mut check_ui, t);
     if current {
-        playback_indicator(ui, num, status, number);
+        indicator::show(ui, num, status, number);
     } else {
         label(
             ui,
@@ -66,12 +73,15 @@ pub(super) fn show(
     data.artwork
         .paint(ui, cover, svc, t.cover().or_else(|| t.online_cover()));
     let count = t.sources.as_ref().map_or(0, |g| g.choices().count());
+    let source = t.source();
+    let provider_name = source.map_or("—", |s| data.providers.label(&s.provider_instance_id));
     let name = if t.title.is_empty() {
-        t.source().map_or("—", |s| s.display_name.as_str())
+        source.map_or("—", |s| s.display_name.as_str())
     } else {
         t.title.as_str()
     };
-    if title_control(
+    let play_label = tr("播放 {0}").replace("{0}", name);
+    let play = title_control(
         ui,
         title,
         TitleControl::Play {
@@ -79,17 +89,23 @@ pub(super) fn show(
             current,
         },
         name,
-        &tr("播放 {0}").replace("{0}", name),
-    )
-    .clicked()
-    {
+        &play_label,
+    );
+    if play.clicked() {
         result = Some(RowEvent::Action(Action::Play, false));
     }
+    let mut menu_focus = row.has_focus() || play.has_focus();
     if count > 0 {
-        let description = if count == 1 {
-            tr("1 个来源版本").to_owned()
-        } else {
+        let description = if count > 1 {
             tr("{0} 个来源版本").replace("{0}", &count.to_string())
+        } else if !playable {
+            tr("不可用").to_owned()
+        } else if c.artist == 0. && !t.artists.is_empty() {
+            t.artists.join(" / ")
+        } else if c.provider == 0. && provider_name != tr("未知来源") {
+            provider_name.to_owned()
+        } else {
+            tr("来源").to_owned()
         };
         let open = data.versions.is_open(i);
         let toggle = tr(if open {
@@ -98,15 +114,15 @@ pub(super) fn show(
             "展开 {0} 的来源版本"
         })
         .replace("{0}", name);
-        if title_control(
+        let versions = title_control(
             ui,
             second,
             TitleControl::Versions { open },
             &description,
             &toggle,
-        )
-        .clicked()
-        {
+        );
+        menu_focus |= versions.has_focus();
+        if versions.clicked() {
             result = Some(RowEvent::Action(Action::Versions, false));
         }
     } else {
@@ -136,8 +152,6 @@ pub(super) fn show(
     if let Some(nav) = artist_link.or(album_link) {
         result = Some(RowEvent::Credit(nav));
     }
-    let source = t.source();
-    let provider_name = source.map_or("—", |s| data.providers.label(&s.provider_instance_id));
     let origin = entry_origin(t.added_from.as_ref());
     let mut provider_rect = provider;
     if let Some(origin) = &origin {
@@ -150,19 +164,12 @@ pub(super) fn show(
             }
         }
     }
-    label(
-        ui,
-        provider_rect,
-        "provider",
-        provider_name,
-        ui.visuals().text_color(),
-        13.,
-    );
+    label(ui, provider_rect, "provider", provider_name, ink, 13.);
     let fmt = source
         .and_then(|s| s.container.as_ref().or(s.codec.as_ref()))
         .map(|s| s.to_uppercase())
         .unwrap_or_else(|| "—".into());
-    label(ui, format, "format", &fmt, ui.visuals().text_color(), 11.);
+    label(ui, format, "format", &fmt, ink, 11.);
     label(
         ui,
         duration,
@@ -179,38 +186,25 @@ pub(super) fn show(
         "加入收藏"
     });
     let favorite_enabled = fav.is_some() && !t.unresolved && !actions.busy();
-    let mut bar = contents(ui, buttons.shrink2(vec2(4., 0.)), "actions");
-    bar.spacing_mut().item_spacing.x = 1.;
-    let control = |ui: &mut egui::Ui, icon: &str, label: &str, enabled: bool| {
-        ui.add_enabled_ui(enabled, |ui| icons::button(ui, icon, label, 38., 18.))
-            .inner
-    };
-    if buttons.width() >= 85. {
-        let r = bar
-            .add_enabled_ui(favorite_enabled, |ui| {
-                favorite_button(ui, saved, favorite_label)
-            })
-            .inner;
-        if r.clicked() {
-            result = Some(RowEvent::Action(Action::Favorite, false));
-        }
+    let (more, action) = action_bar(
+        ui,
+        buttons,
+        name,
+        playable,
+        saved,
+        favorite_label,
+        favorite_enabled,
+    );
+    if let Some(action) = action {
+        result = Some(RowEvent::Action(action, false));
     }
-    if buttons.width() >= 158. {
-        if control(&mut bar, "next", tr("下一首播放"), playable).clicked() {
-            result = Some(RowEvent::Action(Action::Next, false));
-        }
-        if control(&mut bar, "plus", tr("加入歌单"), !t.unresolved).clicked() {
-            result = Some(RowEvent::Action(Action::Add, false));
-        }
-    }
-    let more = control(&mut bar, "more", tr("更多操作"), true);
     let popup = more.id.with("commands");
     let right_click = !artist_context
         && !album_context
         && ui.rect_contains_pointer(rect)
         && ui.input(|i| i.pointer.secondary_clicked());
-    let keyboard =
-        row.has_focus() && ui.input(|i| i.modifiers.shift && i.key_pressed(egui::Key::F10));
+    let keyboard = (menu_focus || more.has_focus())
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10));
     if more.clicked() || right_click || keyboard {
         ui.memory_mut(|m| m.toggle_popup(popup));
     }
@@ -278,8 +272,60 @@ pub(super) fn show(
             }
         },
     );
-    if row.double_clicked() && playable {
+    if view::activated(&row) && playable {
         result = Some(RowEvent::Action(Action::Play, false));
     }
     result
+}
+
+fn action_bar(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    title: &str,
+    playable: bool,
+    saved: bool,
+    favorite_label: &str,
+    favorite_enabled: bool,
+) -> (egui::Response, Option<Action>) {
+    let mut bar = contents(ui, rect, ("actions", rect.width().round() as u32));
+    bar.spacing_mut().item_spacing.x = layout::GAP;
+    bar.add_space(layout::INSET);
+    let mut action = None;
+    // 曲名始终可以播放。空间有限时优先保留收藏、下一首和更多菜单。
+    for (count, icon, label, enabled, command) in [
+        (5, "play", tr("播放"), playable, Action::Play),
+        (
+            2,
+            "heart",
+            favorite_label,
+            favorite_enabled,
+            Action::Favorite,
+        ),
+        (3, "next", tr("下一首播放"), playable, Action::Next),
+        (4, "queue-add", tr("加入队列"), playable, Action::Queue),
+    ] {
+        if rect.width() + 0.01 < layout::actions_width(count) {
+            continue;
+        }
+        let response = bar
+            .add_enabled_ui(enabled, |ui| {
+                if matches!(command, Action::Favorite) {
+                    favorite_button(ui, saved, label)
+                } else {
+                    icons::button(ui, icon, label, layout::BUTTON, 18.)
+                }
+            })
+            .inner;
+        view::focus_outline(&bar, &response);
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_description(title));
+        if response.clicked() {
+            action = Some(command);
+        }
+    }
+    let more = icons::button(&mut bar, "more", tr("更多操作"), layout::BUTTON, 18.);
+    view::focus_outline(&bar, &more);
+    ui.ctx()
+        .accesskit_node_builder(more.id, |node| node.set_description(title));
+    (more, action)
 }

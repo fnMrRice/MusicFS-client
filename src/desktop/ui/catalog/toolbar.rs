@@ -3,8 +3,6 @@ use super::*;
 use crate::icons;
 use musicfs_server_adapter::Playlist;
 
-const SORT_WIDTH: f32 = 108.;
-
 #[cfg(test)]
 #[path = "../../../../tests/native/catalog_toolbar.rs"]
 mod tests;
@@ -20,54 +18,15 @@ fn available_width(ui: &egui::Ui) -> f32 {
 
 impl Catalog {
     pub(super) fn category_tabs(&mut self, ui: &mut egui::Ui) {
-        let span = ui.max_rect().intersect(ui.clip_rect());
-        let mut underline = None;
-        let mut selected = None;
-        let row = egui::ScrollArea::horizontal()
-            .id_salt("catalog-tabs")
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.;
-                    ui.spacing_mut().button_padding = egui::vec2(18., 10.);
-                    ui.spacing_mut().interact_size.y = 46.;
-                    for tab in [
-                        CategoryTab::All,
-                        CategoryTab::Artist,
-                        CategoryTab::Album,
-                        CategoryTab::Genre,
-                        CategoryTab::Folder,
-                    ] {
-                        let active = self.tabs == tab;
-                        let text = RichText::new(tab.label()).size(16.);
-                        let text = if active {
-                            text.font(style::bold(ui, 16.))
-                        } else {
-                            text
-                        };
-                        let r = style::selectable(ui, active, text);
-                        if r.clicked() && !active {
-                            selected = Some(tab);
-                        }
-                        if active {
-                            let mut rect = r.rect;
-                            rect.min.y = rect.bottom() - 3.;
-                            underline = Some(rect);
-                        }
-                    }
-                });
-            });
-        let y = underline.map_or(row.inner_rect.bottom(), |rect| rect.bottom());
-        let rule =
-            egui::Rect::from_min_max(egui::pos2(span.left(), y - 1.), egui::pos2(span.right(), y));
-        ui.painter()
-            .rect_filled(rule, 0, style::line(ui.visuals().dark_mode));
-        if let Some(rect) = underline {
-            ui.painter()
-                .rect_filled(rect.intersect(span), 2, style::accent(ui));
-        }
-        ui.add_space(10.);
-        if let Some(tab) = selected {
+        let labels = [
+            CategoryTab::All,
+            CategoryTab::Artist,
+            CategoryTab::Album,
+            CategoryTab::Genre,
+            CategoryTab::Folder,
+        ]
+        .map(|tab| (tab, tab.label()));
+        if let Some(tab) = style::tabs(ui, "catalog-tabs", self.tabs, &labels) {
             self.select_tab(tab);
         }
     }
@@ -279,27 +238,15 @@ impl Catalog {
             if query.is_playlist() {
                 return;
             }
-            let sort = |ui: &mut egui::Ui| {
-                providers::disabled_select(
-                    ui,
-                    "track-sort",
-                    tr("默认顺序"),
-                    SORT_WIDTH,
-                    16.,
-                    tr("等待服务端提供完整查询排序能力"),
-                );
-            };
             if library {
                 let before = self.list_query.clone();
-                if self.list_search(ui, tr("刷新列表"), |_, ui| sort(ui)) {
+                if self.list_search(ui, tr("刷新列表"), |_, _| {}) {
                     self.providers.refresh();
                     self.artwork = Default::default();
                     actions.favorites.refresh();
                     refresh = true;
                 }
                 query_changed = self.list_query != before;
-            } else {
-                sort(ui);
             }
         };
         if !all && !search {

@@ -2,6 +2,13 @@ use eframe::egui;
 
 pub const HEIGHT: f32 = 66.;
 pub const HEADER: f32 = 44.;
+pub(super) const BUTTON: f32 = 38.;
+pub(super) const GAP: f32 = 2.;
+pub(super) const INSET: f32 = 5.;
+
+pub(super) fn actions_width(count: usize) -> f32 {
+    2. * INSET + count as f32 * BUTTON + (count - 1) as f32 * GAP
+}
 
 pub struct Columns {
     pub check: f32,
@@ -34,13 +41,17 @@ impl Columns {
         };
         let number = if width >= 680. { 56. } else { 42. };
         let actions = if !catalog {
-            38.
+            BUTTON
+        } else if width >= 910. {
+            actions_width(5)
         } else if width >= 810. {
-            (width * 0.205).clamp(166., 265.)
+            actions_width(4)
+        } else if width >= 700. {
+            actions_width(3)
         } else if width >= 615. {
-            90.
+            actions_width(2)
         } else {
-            43.
+            actions_width(1)
         };
         let duration = if width >= 810. {
             (width * 0.088).clamp(66., 103.)

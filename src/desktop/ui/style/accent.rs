@@ -5,14 +5,19 @@ use mundy::{Interest, Preferences, Subscription};
 const MIKU: Color32 = Color32::from_rgb(57, 197, 187);
 const TIANYI: Color32 = Color32::from_rgb(102, 204, 255);
 
-pub(in crate::ui) fn watch_system_accent(ctx: &Context) -> Subscription {
+pub(in crate::ui) fn watch_appearance(ctx: &Context) -> Subscription {
     let ctx = ctx.clone();
-    Preferences::subscribe(Interest::AccentColor, move |prefs: Preferences| {
+    let interest = Interest::AccentColor | Interest::ReducedMotion;
+    Preferences::subscribe(interest, move |prefs: Preferences| {
         let color = prefs.accent_color.0.map(|srgba| {
             let [r, g, b, _] = srgba.to_u8_array();
             Color32::from_rgb(r, g, b)
         });
         ctx.data_mut(|d| d.insert_temp(Id::new("musicfs-system-accent"), color));
+        super::motion::set_reduced_motion(
+            &ctx,
+            prefs.reduced_motion == mundy::ReducedMotion::Reduce,
+        );
         ctx.request_repaint_of(ViewportId::ROOT);
     })
 }

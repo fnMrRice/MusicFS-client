@@ -3,14 +3,17 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, Response, RichText, Sense,
 mod accent;
 mod choices;
 mod motion;
+mod tabs;
 pub use accent::{accent, accent_fill, resolved_accent};
-pub(super) use accent::{fill_for, watch_system_accent};
+pub(super) use accent::{fill_for, watch_appearance};
 pub use choices::{collapsing, ComboBoxMotion};
 use motion::with_motion;
 pub use motion::{
     add_button, add_checkbox, button, checkbox, interaction, interaction_with_hover, link,
     menu_button, primary_sized, radio_value, selectable, selectable_value, small_button,
+    transition,
 };
+pub(super) use tabs::tabs;
 
 pub const ACCENT: Color32 = Color32::from_rgb(255, 54, 88);
 
@@ -68,9 +71,9 @@ pub fn muted(dark: bool) -> Color32 {
 
 pub fn text(dark: bool) -> Color32 {
     if dark {
-        Color32::from_rgb(216, 222, 228)
+        Color32::from_rgb(237, 240, 242)
     } else {
-        Color32::from_rgb(52, 62, 73)
+        Color32::from_rgb(38, 49, 61)
     }
 }
 pub fn highlight(dark: bool) -> Color32 {
@@ -163,7 +166,8 @@ pub fn apply(ctx: &egui::Context, value: &str, accent_key: &str) {
             s.spacing.button_padding = Vec2::new(14., 8.);
             s.spacing.interact_size.y = 34.;
             s.spacing.icon_width = 16.;
-            s.spacing.scroll.bar_width = 6.;
+            s.spacing.scroll.bar_width = 7.;
+            s.interaction.tooltip_delay = 0.4;
             s.text_styles
                 .insert(egui::TextStyle::Body, FontId::proportional(14.));
             s.text_styles

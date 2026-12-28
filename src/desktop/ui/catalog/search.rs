@@ -113,12 +113,6 @@ impl LibrarySearch {
 
     fn recent(&mut self, ui: &mut egui::Ui) -> bool {
         if self.recent.is_empty() {
-            empty(
-                ui,
-                "search",
-                tr("搜索音乐库"),
-                tr("输入曲名、歌手或专辑名，按 Enter 搜索。"),
-            );
             return false;
         }
         ui.add_space(18.);
@@ -147,48 +141,34 @@ impl LibrarySearch {
     }
 
     fn tabs(&mut self, ui: &mut egui::Ui) -> bool {
-        let previous = self.section;
-        let dark = ui.visuals().dark_mode;
-        ui.add_space(14.);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().button_padding = egui::vec2(15., 7.);
-            for (tab, key) in [
-                (CategoryTab::All, "曲目"),
-                (CategoryTab::Album, "专辑"),
-                (CategoryTab::Artist, "歌手"),
-            ] {
-                if style::selectable_value(ui, &mut self.section, tab, tr(key)).changed() {
-                    self.results = Default::default();
-                }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(tr("“{0}”的搜索结果").replace("{0}", &self.query))
-                            .color(style::muted(dark)),
-                    )
-                    .truncate(),
-                );
-            });
-        });
-        ui.add_space(9.);
-        ui.separator();
-        ui.add_space(5.);
-        previous != self.section
+        ui.add_space(10.);
+        if self.draft.trim() != self.query {
+            let title = tr("“{0}”的搜索结果").replace("{0}", &self.query);
+            ui.add(egui::Label::new(RichText::new(title).weak()).truncate());
+        }
+        let choices = [
+            (CategoryTab::All, tr("曲目")),
+            (CategoryTab::Album, tr("专辑")),
+            (CategoryTab::Artist, tr("歌手")),
+        ];
+        if let Some(tab) = style::tabs(ui, "search-tabs", self.section, &choices) {
+            self.section = tab;
+            self.results = Default::default();
+            return true;
+        }
+        false
     }
 }
 
-fn empty(ui: &mut egui::Ui, icon: &str, title: &str, help: &str) {
+fn empty(ui: &mut egui::Ui, title: &str) {
     ui.add_space((ui.available_height() * 0.22).min(95.).max(16.));
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.), Sense::hover());
         ui.painter()
             .circle_filled(rect.center(), 26., style::accent_soft(ui));
-        icons::paint(ui, icon, rect.shrink(14.), style::accent(ui));
+        icons::paint(ui, "search", rect.shrink(14.), style::accent(ui));
         ui.add_space(9.);
         ui.label(RichText::new(title).font(style::bold(ui, 18.)));
-        ui.add_space(3.);
-        ui.weak(help);
     });
 }
 
@@ -232,12 +212,7 @@ impl Catalog {
             } else if self.tracks.next.is_some() {
                 self.more(ui, svc);
             } else {
-                empty(
-                    ui,
-                    "search",
-                    tr("没有找到相关曲目"),
-                    tr("试试其他关键词，或切换搜索类型。"),
-                );
+                empty(ui, tr("没有找到相关曲目"));
             }
             return CatalogAction::Stay;
         };
@@ -270,7 +245,7 @@ impl Catalog {
                     } else {
                         tr("没有找到相关歌手")
                     };
-                    empty(ui, "search", title, tr("试试其他关键词，或切换搜索类型。"));
+                    empty(ui, title);
                 }
             });
         if load {

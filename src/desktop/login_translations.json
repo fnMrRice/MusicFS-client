@@ -1,5 +1,6 @@
 {
   "记住令牌": ["Remember token", "記住權杖", "トークンを記憶する"],
+  "保持登录": ["Stay signed in", "保持登入", "ログイン状態を保持"],
   "找不到已保存的登录信息，请手动登录。": ["No saved sign-in could be found. Sign in manually.", "找不到已儲存的登入資訊，請手動登入。", "保存したログイン情報が見つかりません。手動でログインしてください。"],
   "已保存的登录信息无效，请手动登录。": ["The saved sign-in is invalid. Sign in manually.", "已儲存的登入資訊無效，請手動登入。", "保存されているログイン情報が無効です。手動でログインしてください。"],
   "系统凭据库不可用或已锁定。": ["The system credential store is unavailable or locked.", "系統認證資料庫無法使用或已鎖定。", "システムの資格情報ストアを利用できないか、ストアがロックされています。"],

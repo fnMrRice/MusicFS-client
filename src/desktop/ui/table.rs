@@ -1,7 +1,11 @@
 mod header;
+mod indicator;
 #[cfg(test)]
 mod interaction_tests;
 mod layout;
+#[cfg(test)]
+#[path = "../../../tests/native/table_motion.rs"]
+mod motion_tests;
 mod online;
 mod row;
 mod view;
@@ -259,6 +263,8 @@ fn apply(
     };
     if let Err(e) = result {
         actions.notice = Some((e, true));
+    } else if matches!(action, Action::Queue) {
+        actions.notice = Some((tr("已加入队列").into(), false));
     }
     None
 }

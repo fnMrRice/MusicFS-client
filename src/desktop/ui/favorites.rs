@@ -17,16 +17,8 @@ pub(super) fn favorite_button(ui: &mut egui::Ui, saved: bool, label: &str, size:
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), saved, label)
     });
-    let hover = ui.ctx().animate_bool_with_time(
-        response.id.with("hover"),
-        response.hovered() || response.has_focus(),
-        0.14,
-    );
-    let press = ui.ctx().animate_bool_with_time(
-        response.id.with("press"),
-        response.is_pointer_button_down_on(),
-        0.08,
-    );
+    let motion = style::interaction(ui, &response);
+    let (hover, press) = (motion.hover, motion.press);
     if hover > 0. {
         let fill = ui
             .visuals()

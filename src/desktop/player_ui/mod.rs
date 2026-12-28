@@ -10,7 +10,12 @@ mod queue_resize;
 mod queue_row;
 pub(crate) use queue_row::RowAction;
 mod queue_window;
+mod sliders;
 mod windows;
+
+#[cfg(test)]
+#[path = "../../../tests/native/player_controls.rs"]
+mod controls_tests;
 
 use crate::ui::style;
 pub(crate) use controls::PLAYBACK_MODES;
@@ -36,6 +41,7 @@ pub struct PlayerUi {
     last_full: Option<Instant>,
     error: Option<String>,
     seek_draft: Option<u64>,
+    time_display: controls::TimeDisplay,
     queue: queue_window::QueueView,
     cover: Cover,
     windows: Windows,

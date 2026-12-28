@@ -1,6 +1,5 @@
 use super::Services;
 use crate::ui::style;
-use crate::ui::style::ComboBoxMotion;
 use crate::{
     i18n::{language_tags, tr},
     task::Task,
@@ -9,64 +8,6 @@ use eframe::egui;
 use musicfs_server_adapter::online_playlists::PluginIdentity;
 use serde::Deserialize;
 
-pub(super) fn dropdown(id: &'static str, width: f32) -> egui::ComboBox {
-    egui::ComboBox::from_id_salt(id)
-        .width(width)
-        .truncate()
-        .icon(|ui, rect, visuals, open, _| {
-            let center = rect.center();
-            let dy = if open { -2.5 } else { 2.5 };
-            ui.painter().add(egui::Shape::line(
-                vec![
-                    center + egui::vec2(-4.5, -dy),
-                    center + egui::vec2(0., dy),
-                    center + egui::vec2(4.5, -dy),
-                ],
-                egui::Stroke::new(1.4_f32, visuals.fg_stroke.color),
-            ));
-        })
-}
-
-// 保留不可操作的选择框语义，并让值与普通表单文字保持同样的可读性。
-pub(super) fn disabled_select(
-    ui: &mut egui::Ui,
-    id: &'static str,
-    label: &str,
-    width: f32,
-    font_size: f32,
-    help: &str,
-) {
-    let painter = ui.painter().clone();
-    let color = ui.visuals().text_color();
-    ui.allocate_ui_with_layout(
-        egui::vec2(width, ui.spacing().interact_size.y),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.disable();
-            let response = dropdown(id, width)
-                .selected_text("")
-                .show_animated(ui, |_| {})
-                .response;
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, false, label)
-            });
-            let available = egui::Rect::from_min_max(
-                response.rect.left_top() + egui::vec2(12., 0.),
-                response.rect.right_bottom() - egui::vec2(22., 0.),
-            );
-            painter
-                .with_clip_rect(available.intersect(painter.clip_rect()))
-                .text(
-                    available.left_center(),
-                    egui::Align2::LEFT_CENTER,
-                    label,
-                    egui::FontId::proportional(font_size),
-                    color,
-                );
-            response.on_disabled_hover_text(help);
-        },
-    );
-}
 #[derive(Deserialize)]
 struct Root {
     id: String,

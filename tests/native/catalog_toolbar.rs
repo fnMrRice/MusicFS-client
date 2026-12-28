@@ -88,11 +88,10 @@ fn catalog_toolbars_place_controls_and_open_each_management_dialog() {
         }
         let more = bounds(&tree, "更多");
         let queue = bounds(&tree, "加入队列");
-        let sort = bounds(&tree, "默认顺序");
+        assert!(find(&tree, "默认顺序").is_none());
         let search = search_box(&tree);
         assert!((0.0..16.).contains(&(more.x0 - queue.x1)));
-        assert!(sort.x0 - more.x1 > 100.);
-        assert!((0.0..16.).contains(&(search.x0 - sort.x1)));
+        assert!(search.x0 - more.x1 > 100.);
         let tree = frame(
             &ctx,
             &mut catalog,

@@ -118,7 +118,7 @@ fn marking_a_work_and_cleaning_up_require_separate_user_actions() {
     let server = rt.block_on(session_with_response(move |method, url| {
         let body = match (method, url.path()) {
             ("GET", "/api/v1/content-types") => json!({"items": [{
-                "id":"asmr", "name":"ASMR",
+                "id":"asmr", "pluginId":"fixture.audio", "name":"ASMR",
                 "library":{"order":1,"icon":"music"}
             }]}),
             ("GET", "/api/v1/works/recording") => json!({

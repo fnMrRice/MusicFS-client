@@ -124,6 +124,7 @@ mod tests {
     fn create_and_refresh_stay_visible_at_desktop_and_narrow_widths() {
         let kind = WorkType {
             id: "asmr".into(),
+            plugin_id: "fixture.audio".into(),
             name: "ASMR".into(),
             icon: "headphones".into(),
             separate_history: false,

@@ -1,26 +1,21 @@
 mod dialog;
 
 use super::{
-    api::{get, list, path_id, Load},
+    api::{decode, get, list, path_id, text, Load},
     directories::{Config, Editor, Event},
-    Services, CD_ALBUM_PLUGIN,
+    is_directory_plugin, Services,
 };
 use crate::{i18n::tr, ui::style};
 use eframe::egui;
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SourcePlugin {
-    plugin: PluginIdentity,
     instances: Vec<Instance>,
     runtime: Runtime,
-}
-
-#[derive(Deserialize)]
-struct PluginIdentity {
-    id: String,
 }
 
 #[derive(Deserialize)]
@@ -41,11 +36,16 @@ struct Instance {
     runtime_state: String,
 }
 
-fn cd_instances(plugins: Vec<SourcePlugin>) -> Result<Vec<Instance>, String> {
-    let plugin = plugins
+fn cd_instances(plugins: Vec<Value>, owner: &str) -> Result<Vec<Instance>, String> {
+    // 只解析当前作品类型声明的目录插件。其他插件的运行时结构可以不同。
+    let mut owners = plugins
         .into_iter()
-        .find(|p| p.plugin.id == CD_ALBUM_PLUGIN)
+        .filter(|p| !owner.trim().is_empty() && text(&p["plugin"], "id") == owner);
+    let selected = owners
+        .next()
+        .filter(|plugin| is_directory_plugin(plugin) && owners.next().is_none())
         .ok_or_else(|| tr("服务端没有提供 CD 专辑插件。").to_owned())?;
+    let plugin: SourcePlugin = decode(selected)?;
     if plugin.instances.is_empty() {
         return Err(tr("CD 专辑插件没有配置抓轨实例。").to_owned());
     }
@@ -62,8 +62,8 @@ fn cd_instances(plugins: Vec<SourcePlugin>) -> Result<Vec<Instance>, String> {
     Ok(plugin.instances)
 }
 
-#[derive(Default)]
 pub(in crate::ui) struct CdRootSetup {
+    plugin_id: String,
     pub(in crate::ui) confirmed: Option<(musicfs_server_adapter::cd_album::CdLocation, String)>,
     sources: Load<Vec<Instance>>,
     config: Load<Config>,
@@ -72,6 +72,17 @@ pub(in crate::ui) struct CdRootSetup {
 }
 
 impl CdRootSetup {
+    pub(in crate::ui) fn new(plugin_id: String) -> Self {
+        Self {
+            plugin_id,
+            confirmed: None,
+            sources: Load::default(),
+            config: Load::default(),
+            selected: None,
+            editor: None,
+        }
+    }
+
     pub(in crate::ui) fn show(&mut self, ui: &mut egui::Ui, svc: Services<'_>) -> bool {
         if self.sources.poll()
             && self
@@ -101,8 +112,9 @@ impl CdRootSetup {
     fn pick_instance(&mut self, ui: &mut egui::Ui, svc: Services<'_>) {
         if self.sources.status(ui) || self.sources.initial() {
             let server = svc.server.clone();
+            let owner = self.plugin_id.clone();
             self.sources.start(ui, svc, async move {
-                cd_instances(list(&server, "/admin/plugins").await?)
+                cd_instances(list(&server, "/admin/plugins").await?, &owner)
             });
         }
         if let Some(instances) = &self.sources.value {
@@ -145,17 +157,19 @@ mod panel_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    const OWNER: &str = "fixture.albums";
 
     #[test]
     fn cd_setup_lists_only_the_selected_plugin_instances_even_when_disabled() {
         let items = serde_json::json!([
-            {"plugin":{"id":"musicfs.plugin.source.localfiles"},"runtime":{"permission":{}},"configuredEnabled":true,"instances":[{"instanceId":"local","name":"Music","runtimeState":"ready"}]},
-            {"plugin":{"id":CD_ALBUM_PLUGIN},"runtime":{"permission":{
+            {"plugin":{"id":"fixture.codec"}},
+            {"plugin":{"id":"musicfs.plugin.content.cd_album","features":["directory-source"]},"runtime":{"permission":{}},"instances":[{"instanceId":"local","name":"Music","runtimeState":"ready"}]},
+            {"plugin":{"id":OWNER,"features":["directory-source"]},"runtime":{"permission":{
                 "resource.file.read":{"granted":true,"scope":[]},"resource.directory.list":{"granted":true,"scope":[]}
             }},"configuredEnabled":true,"instances":[
                 {"instanceId":"cd-a","name":"Discs A","runtimeState":"pending_configuration"},{"instanceId":"cd-b","name":"Discs B","runtimeState":"disabled"}]}
         ]);
-        let sources = cd_instances(serde_json::from_value(items).unwrap()).unwrap();
+        let sources = cd_instances(serde_json::from_value(items).unwrap(), OWNER).unwrap();
         assert_eq!(
             sources
                 .iter()
@@ -170,7 +184,7 @@ mod tests {
     #[test]
     fn distinguishes_missing_plugin_instance_and_reader_permissions() {
         fn error(items: serde_json::Value) -> String {
-            cd_instances(serde_json::from_value(items).unwrap())
+            cd_instances(serde_json::from_value(items).unwrap(), OWNER)
                 .err()
                 .unwrap()
         }
@@ -179,7 +193,7 @@ mod tests {
             tr("服务端没有提供 CD 专辑插件。")
         );
         let mut items = serde_json::json!([{
-            "plugin":{"id":CD_ALBUM_PLUGIN},"runtime":{"permission":{"resource.file.read":{"granted":true}}},
+            "plugin":{"id":OWNER,"features":["directory-source"]},"runtime":{"permission":{"resource.file.read":{"granted":true}}},
             "configuredEnabled":true,"instances":[]
         }]);
         assert_eq!(error(items.clone()), tr("CD 专辑插件没有配置抓轨实例。"));
@@ -189,5 +203,16 @@ mod tests {
             error(items),
             tr("CD 抓轨缺少文件读取或目录列表权限，请在插件管理中检查「本地文件读取」的状态。")
         );
+    }
+
+    #[test]
+    fn directory_picker_requires_one_unambiguous_owner_with_the_directory_feature() {
+        let mut plugin = serde_json::json!({"plugin":{"id":OWNER},"runtime":{"permission":{
+            "resource.file.read":{"granted":true},"resource.directory.list":{"granted":true}
+        }},"instances":[{"instanceId":"disc","name":"CD","runtimeState":"ready"}]});
+        assert!(cd_instances(vec![plugin.clone()], OWNER).is_err());
+        plugin["plugin"]["features"] = serde_json::json!(["directory-source"]);
+        assert!(cd_instances(vec![plugin.clone()], "").is_err());
+        assert!(cd_instances(vec![plugin.clone(), plugin], OWNER).is_err());
     }
 }

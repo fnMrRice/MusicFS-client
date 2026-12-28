@@ -15,6 +15,7 @@ struct Items<T> {
 #[serde(rename_all = "camelCase")]
 struct ContentType {
     id: String,
+    plugin_id: String,
     name: String,
     #[serde(default)]
     credit_roles: Vec<NamedValue>,
@@ -44,6 +45,7 @@ struct Library {
 #[serde(rename_all = "camelCase")]
 pub struct WorkType {
     pub id: String,
+    pub plugin_id: String,
     pub name: String,
     pub icon: String,
     pub separate_history: bool,
@@ -286,6 +288,7 @@ impl ServerSession {
                     library.order,
                     WorkType {
                         id: t.id,
+                        plugin_id: t.plugin_id,
                         name: t.name,
                         icon: library.icon,
                         separate_history: library.separate_history,

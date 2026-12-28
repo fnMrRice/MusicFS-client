@@ -20,6 +20,10 @@ fn response(
     with_read_root: bool,
 ) -> Value {
     match (method, path) {
+        ("GET", "/api/v1/content-types") => json!({"items":[
+            {"id":"radio","pluginId":"fixture.radio","name":"Radio","library":{"order":1,"icon":"radio"}},
+            {"id":"cd_album","pluginId":"custom.rips","name":"CD","library":{"order":2,"icon":"disc"}}
+        ]}),
         ("GET", "/api/v1/admin/plugins") => {
             let instances = if with_read_root {
                 json!([{"instanceId":"cd-b","name":"Discs","runtimeState":"pending_configuration"}])
@@ -29,7 +33,8 @@ fn response(
                     {"instanceId":"cd-b","name":"Music B","runtimeState":"disabled"}
                 ])
             };
-            json!({"items":[{"plugin":{"id":CD_ALBUM_PLUGIN},"runtime":{"permission":{
+            json!({"items":[{"plugin":{"id":"fixture.radio","features":["directory-source"]}},
+                {"plugin":{"id":"custom.rips","features":["directory-source"]},"runtime":{"permission":{
                 "resource.file.read":{"granted":true},"resource.directory.list":{"granted":true}
             }},"configuredEnabled":true,"instances":instances}]})
         }
@@ -203,8 +208,10 @@ fn check_folder_picker(with_read_root: bool) {
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     ctx.style_mut(|s| s.animation_time = 0.);
+    let types = runtime.block_on(server.content_types()).unwrap();
+    let cd = types.into_iter().find(|t| t.id == "cd_album").unwrap();
     let mut picker = Picker {
-        setup: CdRootSetup::default(),
+        setup: CdRootSetup::new(cd.plugin_id),
         ctx,
         background: egui::Pos2::ZERO,
         background_clicks: 0,
@@ -285,6 +292,7 @@ fn check_folder_picker(with_read_root: bool) {
     }
     let base = "/api/v1/admin/plugin-instances/cd-b";
     let mut expected = vec![
+        "GET /api/v1/content-types".to_owned(),
         "GET /api/v1/admin/plugins".to_owned(),
         format!("GET {base}/configuration"),
         format!("GET {base}/directories"),

@@ -22,6 +22,7 @@ mod work_search_layout;
 fn kind(id: &str) -> WorkType {
     WorkType {
         id: id.into(),
+        plugin_id: format!("fixture.{id}"),
         name: id.into(),
         icon: String::new(),
         separate_history: false,

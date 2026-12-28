@@ -31,7 +31,9 @@ pub(crate) enum EditorEvent {
         kind: String,
     },
     Location(Option<CdLocation>),
-    ConfigureRoots,
+    ConfigureRoots {
+        plugin_id: String,
+    },
 }
 
 #[derive(Default)]

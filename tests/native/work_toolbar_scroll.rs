@@ -44,6 +44,7 @@ fn scrolling_the_work_gallery_keeps_the_toolbar_in_place_and_clickable() {
     };
     let kind = WorkType {
         id: "cd_album".into(),
+        plugin_id: "fixture.discs".into(),
         name: "CD".into(),
         icon: "disc".into(),
         separate_history: false,

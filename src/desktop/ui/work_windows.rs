@@ -107,8 +107,8 @@ impl SignedUi {
                 self.browse.work_list_changed(&kind);
                 ui.ctx().request_repaint();
             }
-            Some(EditorEvent::ConfigureRoots) => {
-                self.work_windows.roots = Some(Default::default());
+            Some(EditorEvent::ConfigureRoots { plugin_id }) => {
+                self.work_windows.roots = Some(CdRootSetup::new(plugin_id));
                 ui.ctx().request_repaint();
             }
             None => {}

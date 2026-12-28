@@ -208,7 +208,9 @@ impl Dialog {
                 self.inspected = Some(new);
                 None
             }
-            location::Change::Configure => Some(EditorEvent::ConfigureRoots),
+            location::Change::Configure => Some(EditorEvent::ConfigureRoots {
+                plugin_id: self.kind.plugin_id.clone(),
+            }),
         }
     }
 

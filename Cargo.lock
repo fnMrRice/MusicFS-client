@@ -2777,7 +2777,7 @@ dependencies = [
 
 [[package]]
 name = "musicfs-desktop"
-version = "0.56.0"
+version = "0.57.0"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -2813,14 +2813,14 @@ dependencies = [
 
 [[package]]
 name = "musicfs-media-types"
-version = "0.56.0"
+version = "0.57.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "musicfs-player-core"
-version = "0.56.0"
+version = "0.57.0"
 dependencies = [
  "fastrand",
  "musicfs-media-types",
@@ -2830,7 +2830,7 @@ dependencies = [
 
 [[package]]
 name = "musicfs-server-adapter"
-version = "0.56.0"
+version = "0.57.0"
 dependencies = [
  "bytes",
  "futures-util",
